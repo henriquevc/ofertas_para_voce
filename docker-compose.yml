@@ -1,0 +1,14 @@
+services:
+  ofertas-bot:
+    build: .
+    container_name: ofertas-para-voce-bot
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3333}:3333"
+    env_file:
+      - .env
+    environment:
+      - DATA_DIR=/app/data
+      - PLAYWRIGHT_HEADLESS=true
+    volumes:
+      - ./data:/app/data

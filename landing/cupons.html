@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Testador de Cupons Mercado Livre — Ofertas pra você</title>
+  <meta
+    name="description"
+    content="Cole o link do seu produto do Mercado Livre, gere o link oficial e teste cupons ativos na hora. Grátis pelo Ofertas pra você."
+  />
+  <meta name="theme-color" content="#100622" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FF6B00'/%3E%3Cstop offset='52%25' stop-color='%232B0E54'/%3E%3Cstop offset='100%25' stop-color='%23100622'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M21 24h22l3 24H18l3-24z' fill='%23FF7A00' stroke='%23FFF' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cpath d='M26 24v-4a6 6 0 0 1 12 0v4' fill='none' stroke='%23FFF' stroke-width='2.5' stroke-linecap='round'/%3E%3Cpath d='M43 13l-5 9h5l-4 9 10-12h-5l4-6z' fill='%23FFE066'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./config.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand" aria-label="Ofertas pra você — Voltar ao início">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="38" height="38" fill="none">
+            <defs>
+              <linearGradient id="logoGrad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF6B00" />
+                <stop offset="48%" stop-color="#4A1478" />
+                <stop offset="100%" stop-color="#190836" />
+              </linearGradient>
+              <linearGradient id="bagGrad" x1="12" y1="14" x2="34" y2="38" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF9B1A" />
+                <stop offset="55%" stop-color="#FF5E00" />
+                <stop offset="100%" stop-color="#301060" />
+              </linearGradient>
+            </defs>
+            <rect width="48" height="48" rx="13" fill="url(#logoGrad)" />
+            <path d="M18.5 18V15.5C18.5 12.74 20.74 10.5 23.5 10.5C26.26 10.5 28.5 12.74 28.5 15.5V18" stroke="#FFE7B3" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M14 18H33L35.2 37.5H11.8L14 18Z" fill="url(#bagGrad)" stroke="#FFD699" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="20.2" cy="24.2" r="2" fill="#FFF" />
+            <circle cx="27.2" cy="31.2" r="2" fill="#FFF" />
+            <path d="M27.6 23.6L19.8 31.8" stroke="#FFF" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M35.5 9.5L31.2 16.5H35.2L32.2 23L40 14.5H35.8L38.2 9.5H35.5Z" fill="#FFE066" />
+          </svg>
+        </span>
+        <span class="brand-text" data-group-name>Ofertas pra você</span>
+      </a>
+
+      <div class="header-actions">
+        <a href="./index.html" class="header-link">Início</a>
+        <a
+          href="#"
+          class="btn btn-whatsapp btn-sm"
+          data-cta="coupons_header"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <span>Entrar no Grupo</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="coupon-hero">
+      <div class="container coupon-wrap">
+        <div class="status-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Ferramenta Gratuita • Cupons Ativos do Mercado Livre</span>
+        </div>
+
+        <h1>Cole o link do Mercado Livre e teste os cupons disponíveis agora</h1>
+        <p class="hero-lead">
+          Vai comprar algo no Mercado Livre? Cole o link do produto abaixo para liberar o link oficial atualizado e testar os cupons ativos do dia com 1 clique.
+        </p>
+
+        <form id="coupon-form" class="coupon-form" novalidate>
+          <label class="sr-only" for="ml-url-input">Link do produto no Mercado Livre</label>
+          <input
+            id="ml-url-input"
+            type="url"
+            class="coupon-input"
+            placeholder="https://www.mercadolivre.com.br/..."
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="coupon-submit" class="btn btn-accent btn-lg">
+            <span>Testar Cupons Agora</span>
+          </button>
+        </form>
+
+        <p id="coupon-feedback" class="coupon-feedback" role="status" aria-live="polite"></p>
+
+        <!-- Barra de Progresso ao Vivo (igual à extensão) -->
+        <section id="coupon-live-box" class="coupon-live-box" hidden>
+          <div class="live-head">
+            <strong id="live-status-text">Iniciando teste automático...</strong>
+            <span id="live-counter" class="coupons-count">0/0</span>
+          </div>
+          <div class="live-progress-track" aria-hidden="true">
+            <div id="live-progress-bar" class="live-progress-bar"></div>
+          </div>
+          <ul id="live-log" class="live-log"></ul>
+        </section>
+
+        <!-- Resultado da busca -->
+        <section id="coupon-result" class="coupon-result" hidden>
+          <div class="result-product-card">
+            <div>
+              <span class="store-badge badge-ml">Link Oficial Pronto</span>
+              <h2 id="result-title">Produto do Mercado Livre</h2>
+              <p id="result-price" class="result-price"></p>
+            </div>
+            <a
+              id="result-product-link"
+              href="#"
+              class="btn btn-whatsapp"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>Abrir Produto no Mercado Livre</span>
+            </a>
+          </div>
+
+          <div class="coupons-box">
+            <div class="coupons-box-head">
+              <h3>Cupons ativos para testar no carrinho</h3>
+              <span id="coupons-count" class="coupons-count"></span>
+            </div>
+            <p class="coupons-hint">
+              Toque em <strong>Copiar e Abrir</strong> para copiar o código e ir direto ao anúncio aplicar o cupom no pagamento.
+            </p>
+            <div id="coupons-list" class="coupons-grid"></div>
+          </div>
+        </section>
+
+        <!-- Convite para o grupo logo abaixo -->
+        <div class="coupon-group-cta">
+          <div>
+            <h2>Quer receber esses cupons antes de expirar?</h2>
+            <p>
+              Os melhores cupons do Mercado Livre acabam em minutos. Entre grátis no grupo <strong data-group-name>Ofertas pra você</strong> no WhatsApp.
+            </p>
+          </div>
+          <a
+            href="#"
+            class="btn btn-whatsapp btn-lg"
+            data-cta="coupons_bottom"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <span>Entrar no Grupo Grátis</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>© <span id="current-year"></span> <strong data-group-name>Ofertas pra você</strong>. Todos os direitos reservados.</p>
+      <p class="footer-disclaimer">
+        A elegibilidade de cada cupom é validada diretamente pelo Mercado Livre na tela de pagamento conforme regras da loja.
+      </p>
+    </div>
+  </footer>
+
+  <script src="./script.js"></script>
+  <script src="./coupons.js"></script>
+</body>
+</html>

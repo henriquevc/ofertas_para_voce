@@ -1,0 +1,187 @@
+import {
+  DEFAULT_COUPON_TEMPLATE,
+  DEFAULT_TEMPLATE,
+} from '../config/defaults.js';
+import { formatBrl, type ParsedOffer } from './offerParser.js';
+
+export interface RenderOfferData extends ParsedOffer {
+  link: string;
+  store?: 'ml' | 'shopee' | 'other';
+}
+
+function detectStoreFromData(data: RenderOfferData): 'ml' | 'shopee' | 'other' {
+  if (data.store) return data.store;
+  if (/shopee\.com\.br|shope\.ee|shp\.ee/i.test(data.link || '')) {
+    return 'shopee';
+  }
+  return 'ml';
+}
+
+function isCouponCode(coupon: string): boolean {
+  return /^[A-Z0-9_-]{3,24}$/.test(coupon.trim());
+}
+
+/**
+ * Renderiza o template fixo configurável pelo usuário.
+ * Variáveis suportadas:
+ * - {{chamada}} / {{chamada_linha}}
+ * - {{titulo}}
+ * - {{loja}}
+ * - {{preco}}
+ * - {{preco_antigo}} / {{preco_antigo_linha}}
+ * - {{parcelamento}} / {{parcelamento_linha}}
+ * - {{cupom}} / {{cupom_linha}}
+ * - {{observacao}} / {{observacao_linha}}
+ * - {{link}}
+ */
+export function renderOfferTemplate(
+  template: string,
+  data: RenderOfferData,
+): string {
+  const tpl = template && template.trim() ? template : DEFAULT_TEMPLATE;
+  const store = detectStoreFromData(data);
+  const storeLabel =
+    store === 'shopee' ? 'Shopee' : store === 'other' ? 'Oferta' : 'Mercado Livre';
+
+  const fallbackTitle =
+    store === 'shopee'
+      ? 'Oferta Shopee'
+      : store === 'other'
+        ? 'Oferta Especial'
+        : 'Oferta Mercado Livre';
+
+  const titulo = data.title?.trim() || fallbackTitle;
+  const rawHeadline = data.headline?.trim() || '';
+  const chamada =
+    rawHeadline && rawHeadline.toLowerCase() !== titulo.toLowerCase()
+      ? rawHeadline
+      : '';
+  const preco =
+    data.currentPrice !== null ? formatBrl(data.currentPrice) : 'Confira no link';
+  const precoAntigo =
+    data.originalPrice !== null ? formatBrl(data.originalPrice) : '';
+  const parcelamento = data.installments?.trim() || '';
+  const cupom = data.coupon?.trim() || '';
+  const observacao = data.notes?.trim() || '';
+
+  const chamadaLinha = chamada ? `${chamada}\n` : '';
+  const precoAntigoLinha = precoAntigo ? `~De: ${precoAntigo}~\n` : '';
+  const parcelamentoLinha = parcelamento ? `💳 ${parcelamento}\n` : '';
+  const cupomLinha = cupom
+    ? isCouponCode(cupom)
+      ? `🎟️ *Cupom:* \`${cupom}\`\n`
+      : `🎟️ *Cupom:* ${cupom}\n`
+    : '';
+  const observacaoLinha = observacao ? `✨ ${observacao}\n` : '';
+
+  const hasExplicitHeadlineToken =
+    tpl.includes('{{chamada}}') || tpl.includes('{{chamada_linha}}');
+
+  let output = tpl;
+
+  // Se o template não usa {{chamada}} explicitamente e a oferta tem frase chamativa,
+  // mantém os dois juntos: frase chamativa em cima e nome real do produto logo abaixo.
+  if (chamada && !hasExplicitHeadlineToken) {
+    output = output.split('*{{titulo}}*').join(`*${chamada}*\n*${titulo}*`);
+    output = output.split('{{titulo}}').join(`${chamada}\n${titulo}`);
+  }
+
+  const replacements: Record<string, string> = {
+    '{{chamada}}': chamada,
+    '{{chamada_linha}}': chamadaLinha,
+    '{{titulo}}': titulo,
+    '{{loja}}': storeLabel,
+    '{{preco}}': preco,
+    '{{preco_antigo}}': precoAntigo,
+    '{{preco_antigo_linha}}': precoAntigoLinha,
+    '{{parcelamento}}': parcelamento,
+    '{{parcelamento_linha}}': parcelamentoLinha,
+    '{{cupom}}': cupom,
+    '{{cupom_linha}}': cupomLinha,
+    '{{observacao}}': observacao,
+    '{{observacao_linha}}': observacaoLinha,
+    '{{link}}': data.link,
+  };
+
+  for (const [token, value] of Object.entries(replacements)) {
+    output = output.split(token).join(value);
+  }
+
+  // Normaliza excesso de quebras de linha geradas quando blocos opcionais estão vazios
+  return output
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Renderiza anúncios de cupom novo (Mercado Livre ou Shopee) sem preço de produto falso.
+ * Variáveis suportadas:
+ * - {{titulo}}
+ * - {{loja}}
+ * - {{desconto}} / {{desconto_linha}}
+ * - {{cupom}} / {{cupom_linha}}
+ * - {{observacao}} / {{observacao_linha}}
+ * - {{link}}
+ */
+export function renderCouponTemplate(
+  couponTemplate: string,
+  data: RenderOfferData,
+): string {
+  const store = detectStoreFromData(data);
+  const storeLabel = store === 'shopee' ? 'Shopee' : 'Mercado Livre';
+
+  let tpl =
+    couponTemplate && couponTemplate.trim()
+      ? couponTemplate
+      : DEFAULT_COUPON_TEMPLATE;
+
+  // Se o template salvo tiver o cabeçalho padrão "NO MERCADO LIVRE", adapta automaticamente para "NA SHOPEE" apenas em cupons da Shopee
+  if (store === 'shopee') {
+    tpl = tpl
+      .replace(/NO\s+MERCADO\s+LIVRE/g, 'NA SHOPEE')
+      .replace(/no\s+Mercado\s+Livre/gi, 'na Shopee')
+      .replace(/MERCADO\s+LIVRE/g, 'SHOPEE');
+  }
+
+  const titulo =
+    data.title?.trim() ||
+    (store === 'shopee'
+      ? 'Cupom Novo na Shopee'
+      : 'Cupom Novo no Mercado Livre');
+  const desconto = data.couponDiscount?.trim() || '';
+  const cupom = data.coupon?.trim() || '';
+  const observacao = data.notes?.trim() || '';
+
+  const descontoLinha = desconto ? `💸 *${desconto}*\n` : '';
+  const cupomLinha = cupom
+    ? isCouponCode(cupom)
+      ? `🔑 *Cupom:* \`${cupom}\`\n`
+      : `🔑 *Cupom:* ${cupom}\n`
+    : '';
+  const observacaoLinha = observacao ? `ℹ️ ${observacao}\n` : '';
+
+  const replacements: Record<string, string> = {
+    '{{titulo}}': titulo,
+    '{{loja}}': storeLabel,
+    '{{desconto}}': desconto,
+    '{{desconto_linha}}': descontoLinha,
+    '{{cupom}}': cupom,
+    '{{cupom_linha}}': cupomLinha,
+    '{{observacao}}': observacao,
+    '{{observacao_linha}}': observacaoLinha,
+    '{{link}}': data.link,
+  };
+
+  let output = tpl;
+  for (const [token, value] of Object.entries(replacements)) {
+    output = output.split(token).join(value);
+  }
+
+  return output
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

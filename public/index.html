@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ofertas Para Você — Bot Afiliados ML &amp; Shopee</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">ML+</span>
+      <div>
+        <h1>Ofertas Para Você</h1>
+        <p class="subtitle">Monitoramento WhatsApp + Conversor de Afiliados Mercado Livre &amp; Shopee</p>
+      </div>
+    </div>
+
+    <div class="header-status">
+      <span id="pill-wa" class="pill pill-muted">WhatsApp: --</span>
+      <span id="pill-ml" class="pill pill-muted">Mercado Livre: --</span>
+      <span id="pill-shopee" class="pill pill-muted">Shopee: --</span>
+      <span id="pill-bot" class="pill pill-muted">Bot: --</span>
+      <button id="btn-toggle-pause" class="btn btn-secondary">Pausar</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="manual">Envio Manual</button>
+    <button class="tab" data-tab="groups">Grupos</button>
+    <button class="tab" data-tab="custom-search">Buscas Customizadas</button>
+    <button class="tab" data-tab="template">Template & Testador</button>
+    <button class="tab" data-tab="settings">Configurações</button>
+    <button class="tab" data-tab="history">Histórico</button>
+  </nav>
+
+  <main class="container">
+    <!-- DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div id="alert-ml-expired" class="alert alert-danger hidden">
+        <strong>Sessão do Mercado Livre expirada ou pendente!</strong>
+        <span id="alert-ml-reason">Faça login novamente para voltar a gerar links mercadolivre.com/sec/...</span>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <span class="metric-label">Enviadas Hoje</span>
+          <strong id="stat-sent" class="metric-value text-green">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Duplicadas Bloqueadas</span>
+          <strong id="stat-duplicate" class="metric-value text-yellow">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Na Fila Agora</span>
+          <strong id="stat-pending" class="metric-value">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Erros Hoje</span>
+          <strong id="stat-error" class="metric-value text-red">0</strong>
+        </div>
+      </div>
+
+      <div class="cards-2col">
+        <!-- Card WhatsApp -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Conexão WhatsApp (Número do Bot)</h2>
+            <span id="wa-state-badge" class="badge">--</span>
+          </div>
+          <p id="wa-info" class="muted">Inicializando conexão Baileys...</p>
+
+          <div id="qr-container" class="qr-box hidden">
+            <div id="qr-image-slot" class="qr-image-slot"></div>
+            <p class="qr-hint">Abra o WhatsApp do número secundário &rarr; Dispositivos conectados &rarr; Conectar dispositivo</p>
+          </div>
+
+          <div class="card-actions">
+            <button id="btn-wa-reconnect" class="btn btn-secondary hidden">Reconectar Agora</button>
+            <button id="btn-wa-logout" class="btn btn-danger-outline hidden">Desconectar / Trocar Número</button>
+          </div>
+        </div>
+
+        <!-- Card Mercado Livre -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Sessão Mercado Livre Afiliados</h2>
+            <span id="ml-state-badge" class="badge">--</span>
+          </div>
+          <p id="ml-info" class="muted">Carregando status da sessão...</p>
+
+          <div class="card-actions">
+            <button id="btn-ml-login" class="btn btn-primary">Conectar / Renovar Sessão ML</button>
+            <button id="btn-toggle-cookies" class="btn btn-secondary">Importar Cookies (VPS)</button>
+          </div>
+
+          <div id="cookies-box" class="cookies-box hidden">
+            <label for="input-cookies">Cole os cookies em JSON (Cookie-Editor) ou header <code>Cookie: ...</code>:</label>
+            <textarea id="input-cookies" rows="4" placeholder='[{"name":"ssid","value":"...","domain":".mercadolivre.com.br"}] ou ssid=...; orguseridp=...'></textarea>
+            <div class="card-actions">
+              <button id="btn-import-cookies" class="btn btn-primary">Salvar Cookies</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card Shopee Afiliados -->
+      <div class="card card-shopee">
+        <div class="card-header">
+          <div class="inline-controls">
+            <span class="store-tag store-tag-shopee">SHOPEE</span>
+            <h2>Afiliados Shopee Brasil (Sem Navegador)</h2>
+          </div>
+          <span id="shopee-state-badge" class="badge">Desativada</span>
+        </div>
+
+        <p id="shopee-info" class="muted small">
+          Converte links da Shopee dos mesmos Grupos Fonte e envia no seu Grupo Destino sem interferir no Mercado Livre.
+          <strong>Modo imediato:</strong> basta informar seu <strong>ID de Afiliado</strong> numérico (visível no topo direito de <code>affiliate.shopee.com.br</code>).
+          <strong>Modo Open API (links curtos + foto limpa):</strong> informe também seu <strong>App ID</strong> e <strong>Secret</strong> em <code>affiliate.shopee.com.br/open_api</code>.
+        </p>
+
+        <div class="form-group">
+          <label class="group-item-left" style="cursor:pointer;">
+            <input id="shopee-enabled" type="checkbox" />
+            <span><strong>Ativar ofertas automáticas da Shopee</strong> nos Grupos Fonte monitorados</span>
+          </label>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="shopee-affiliate-id">ID de Afiliado Shopee (uso imediato / fallback)</label>
+            <input id="shopee-affiliate-id" type="text" placeholder="Ex: 18312345678 (código numérico do painel)" autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label for="shopee-sub-id">Sub ID / Etiqueta Shopee — opcional</label>
+            <input id="shopee-sub-id" type="text" placeholder="Ex: whatsapp_ofertas" autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label for="shopee-app-id">Open API — App ID (opcional, gera link curto <code>s.shopee.com.br</code>)</label>
+            <input id="shopee-app-id" type="text" placeholder="Ex: 18399887766" autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label for="shopee-secret">Open API — Secret Key <span id="shopee-secret-hint" class="muted small"></span></label>
+            <input id="shopee-secret" type="password" placeholder="Cole sua Secret Key (deixe vazio para manter a atual)" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="card-actions">
+          <button id="btn-save-shopee" type="button" class="btn btn-primary">Salvar Shopee</button>
+          <button id="btn-test-shopee" type="button" class="btn btn-secondary">Testar Conexão Shopee</button>
+          <span id="shopee-save-msg" class="save-msg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Logs em Tempo Real</h2>
+          <button id="btn-clear-logs" class="btn btn-secondary btn-sm">Limpar Visualização</button>
+        </div>
+        <div id="log-console" class="log-console"></div>
+      </div>
+    </section>
+
+    <!-- ENVIO MANUAL (QUALQUER LOJA) -->
+    <section id="tab-manual" class="tab-panel">
+      <div class="cards-2col">
+        <div class="card">
+          <div class="card-header">
+            <h2>Enviar Oferta de Qualquer Loja</h2>
+            <span id="manual-store-badge" class="badge">Qualquer loja</span>
+          </div>
+          <p class="muted small">
+            Cole um link de qualquer loja (Amazon, Shopee, Magalu, Kabum, Mercado Livre etc.). Se for Mercado Livre ou Shopee (configurada), converte automaticamente para o seu link de afiliado.
+          </p>
+
+          <div class="form-group">
+            <label for="manual-url">Link do Produto</label>
+            <div class="inline-form">
+              <input id="manual-url" type="text" placeholder="https://s.shopee.com.br/... ou https://mercadolivre.com.br/... ou https://amazon.com.br/..." />
+              <button id="btn-manual-fetch" type="button" class="btn btn-secondary">Buscar Dados</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="manual-title">Título do Produto</label>
+            <input id="manual-title" type="text" placeholder="Ex: Controle DualSense PS5 Branco" />
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="manual-old-price">Preço Antigo — opcional (R$)</label>
+              <input id="manual-old-price" type="text" placeholder="Ex: 499,90" />
+            </div>
+            <div class="form-group">
+              <label for="manual-price">Preço Atual (R$)</label>
+              <input id="manual-price" type="text" placeholder="Ex: 349,90" />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="manual-coupon">Cupom — opcional</label>
+              <input id="manual-coupon" type="text" placeholder="Ex: MELI10 ou Resgate no anúncio" />
+            </div>
+            <div class="form-group">
+              <label for="manual-installments">Parcelamento — opcional</label>
+              <input id="manual-installments" type="text" placeholder="Ex: 10x de R$ 34,99 sem juros" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="manual-notes">Observação — opcional</label>
+            <input id="manual-notes" type="text" placeholder="Ex: A pedido do grupo • No Pix • Frete Grátis" />
+          </div>
+
+          <div class="form-group">
+            <label for="manual-image-url">URL da Foto — opcional (preenchida automaticamente se a loja expor)</label>
+            <input id="manual-image-url" type="text" placeholder="https://..." />
+          </div>
+
+          <div class="form-group">
+            <label class="group-item-left" style="cursor:pointer;">
+              <input id="manual-convert-ml" type="checkbox" checked />
+              <span>Se o link for do Mercado Livre ou da Shopee, converter para o meu link de afiliado</span>
+            </label>
+          </div>
+
+          <div class="card-actions">
+            <button id="btn-manual-send" type="button" class="btn btn-primary">Enviar Agora para o Grupo</button>
+            <button id="btn-manual-clear" type="button" class="btn btn-secondary">Limpar</button>
+            <span id="manual-status-msg" class="save-msg"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Preview no WhatsApp</h2>
+          </div>
+
+          <div class="wa-preview">
+            <div class="wa-bubble">
+              <div id="manual-image-preview" class="manual-img-slot hidden"></div>
+              <div id="manual-preview-text"></div>
+            </div>
+          </div>
+
+          <p class="muted small">
+            Dica: você também pode enviar ofertas de qualquer loja direto do seu celular mandando no privado do bot: <code>!enviar Título R$ 199,90 https://...</code> (inclusive anexando foto!).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- GRUPOS -->
+    <section id="tab-groups" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Seleção de Grupos e Admin</h2>
+          <button id="btn-refresh-groups" class="btn btn-secondary">Atualizar Lista do WhatsApp</button>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="select-destination">Grupo Destino (seu grupo de ofertas)</label>
+            <select id="select-destination">
+              <option value="">-- Selecione o grupo onde o bot vai postar --</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="input-admin-phone">Seu Número Pessoal (Admin — alertas e comandos !status / !pausar)</label>
+            <input id="input-admin-phone" type="text" placeholder="Ex: 5511999999999" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label>Grupos Fonte Monitorados — postam no Grupo Destino + alimentam Busca Customizada (<span id="source-count">0</span> selecionados)</label>
+            <input id="search-groups" type="text" class="search-input" placeholder="Filtrar grupos por nome..." />
+          </div>
+          <div id="groups-list" class="groups-list">
+            <p class="muted">Conecte o WhatsApp e clique em "Atualizar Lista do WhatsApp".</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label>Grupos Extras — APENAS para Busca Customizada (não postam no Grupo Destino) (<span id="cs-source-count">0</span> selecionados)</label>
+            <input id="search-cs-groups" type="text" class="search-input" placeholder="Filtrar grupos extras..." />
+          </div>
+          <small class="muted">Os grupos marcados acima já alimentam a Busca Customizada automaticamente. Use esta lista para adicionar grupos extras (ML + outras lojas) sem poluir seu grupo destino.</small>
+          <div id="cs-groups-list" class="groups-list">
+            <p class="muted">Conecte o WhatsApp e clique em "Atualizar Lista do WhatsApp".</p>
+          </div>
+        </div>
+
+        <div class="card-actions">
+          <button id="btn-save-groups" class="btn btn-primary">Salvar Grupos e Admin</button>
+          <span id="groups-save-msg" class="save-msg"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- BUSCAS CUSTOMIZADAS -->
+    <section id="tab-custom-search" class="tab-panel">
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <span class="metric-label">Buscas Ativas</span>
+          <strong id="cs-stat-active" class="metric-value text-green">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Alertas Enviados Hoje</span>
+          <strong id="cs-stat-sent" class="metric-value">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Total de Matches</span>
+          <strong id="cs-stat-total" class="metric-value text-yellow">0</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Google Gemini</span>
+          <strong id="cs-stat-gemini" class="metric-value" style="font-size:1.1rem;">Não configurada</strong>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Configuração da Busca Customizada (DM + Gemini)</h2>
+          <span id="cs-enabled-badge" class="badge">Desativada</span>
+        </div>
+
+        <div class="form-group">
+          <label class="group-item-left" style="cursor:pointer;">
+            <input id="cs-enabled" type="checkbox" />
+            <span><strong>Ativar Busca Customizada via Mensagem Direta (DM)</strong> — somente membros do Grupo Destino podem cadastrar</span>
+          </label>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="cs-gemini-key">Chave da API do Google Gemini <span id="cs-gemini-key-hint" class="muted small"></span></label>
+            <div class="inline-form">
+              <input id="cs-gemini-key" type="password" placeholder="Cole sua GEMINI_API_KEY (deixe vazio para manter a atual)" autocomplete="off" />
+              <button id="btn-test-gemini" type="button" class="btn btn-secondary">Testar Gemini</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="cs-gemini-model">Modelo Gemini</label>
+            <input id="cs-gemini-model" type="text" list="cs-gemini-models" placeholder="gemini-3.5-flash-lite" />
+            <datalist id="cs-gemini-models">
+              <option value="gemini-3.5-flash-lite">Recomendado — estável, rápido e econômico</option>
+              <option value="gemini-3.6-flash">Mais robusto</option>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="cs-max-searches">Máx. buscas ativas por número</label>
+            <input id="cs-max-searches" type="number" min="1" max="10" value="1" />
+          </div>
+          <div class="form-group">
+            <label for="cs-expiration-days">Validade da busca (dias)</label>
+            <input id="cs-expiration-days" type="number" min="1" max="365" value="30" />
+          </div>
+          <div class="form-group">
+            <label for="cs-lookback-min">Histórico inicial ao ativar (min)</label>
+            <input id="cs-lookback-min" type="number" min="0" max="180" value="30" />
+          </div>
+          <div class="form-group">
+            <label for="cs-max-dm-turns">Máx. mensagens de conversa / dia</label>
+            <input id="cs-max-dm-turns" type="number" min="3" max="100" value="15" />
+          </div>
+          <div class="form-group">
+            <label for="cs-max-offers-day">Máx. alertas enviados / usuário / dia</label>
+            <input id="cs-max-offers-day" type="number" min="1" max="50" value="10" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="cs-non-member-reply">Mensagem educada para quem NÃO está no Grupo Destino</label>
+          <textarea id="cs-non-member-reply" rows="2"></textarea>
+        </div>
+
+        <div class="card-actions">
+          <button id="btn-save-cs-settings" class="btn btn-primary">Salvar Configurações da Busca</button>
+          <span id="cs-save-msg" class="save-msg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Buscas de Usuários</h2>
+          <div class="inline-controls">
+            <select id="filter-cs-status">
+              <option value="ACTIVE">Somente Ativas</option>
+              <option value="ALL">Todas</option>
+              <option value="EXPIRED">Expiradas</option>
+              <option value="CANCELLED">Canceladas</option>
+              <option value="REPLACED">Substituídas</option>
+              <option value="DISABLED_BY_ADMIN">Removidas</option>
+            </select>
+            <button id="btn-refresh-cs" class="btn btn-secondary btn-sm">Atualizar</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="offers-table">
+            <thead>
+              <tr>
+                <th>Usuário</th>
+                <th>Busca</th>
+                <th>Tipo</th>
+                <th>Critérios</th>
+                <th>Envios</th>
+                <th>Expira em</th>
+                <th>Status</th>
+                <th>Ação</th>
+              </tr>
+            </thead>
+            <tbody id="cs-searches-tbody">
+              <tr><td colspan="8" class="muted center">Nenhuma busca customizada cadastrada ainda.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Últimos Alertas Enviados no Privado</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="offers-table">
+            <thead>
+              <tr>
+                <th>Hora</th>
+                <th>Status</th>
+                <th>Usuário</th>
+                <th>Busca</th>
+                <th>Produto</th>
+                <th>Loja</th>
+                <th>Preço</th>
+              </tr>
+            </thead>
+            <tbody id="cs-deliveries-tbody">
+              <tr><td colspan="7" class="muted center">Nenhum alerta enviado ainda.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TEMPLATE & TESTADOR -->
+    <section id="tab-template" class="tab-panel">
+      <div class="cards-2col">
+        <div class="card">
+          <div class="card-header">
+            <h2>Editor de Template Fixo</h2>
+            <button id="btn-reset-template" class="btn btn-secondary btn-sm">Restaurar Padrão</button>
+          </div>
+
+          <div class="chips" id="template-chips">
+            <button type="button" class="chip" data-token="{{titulo}}">{{titulo}}</button>
+            <button type="button" class="chip" data-token="{{loja}}">{{loja}}</button>
+            <button type="button" class="chip" data-token="{{preco}}">{{preco}}</button>
+            <button type="button" class="chip" data-token="{{preco_antigo_linha}}">{{preco_antigo_linha}}</button>
+            <button type="button" class="chip" data-token="{{parcelamento_linha}}">{{parcelamento_linha}}</button>
+            <button type="button" class="chip" data-token="{{cupom_linha}}">{{cupom_linha}}</button>
+            <button type="button" class="chip" data-token="{{observacao_linha}}">{{observacao_linha}}</button>
+            <button type="button" class="chip" data-token="{{link}}">{{link}}</button>
+          </div>
+
+          <div class="form-group">
+            <label for="input-template">Template de Ofertas (Produtos)</label>
+            <textarea id="input-template" rows="9"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="input-coupon-template">Template de Anúncio de Cupom Novo (variáveis: <code>{{desconto_linha}}</code>, <code>{{cupom_linha}}</code>, <code>{{observacao_linha}}</code>, <code>{{link}}</code>)</label>
+            <textarea id="input-coupon-template" rows="7"></textarea>
+          </div>
+
+          <div class="card-actions">
+            <button id="btn-save-template" class="btn btn-primary">Salvar Templates</button>
+            <span id="template-save-msg" class="save-msg"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Simulador de Extração + Preview</h2>
+          </div>
+
+          <div class="form-group">
+            <label for="input-sample-msg">Cole uma mensagem real de grupo de promoção:</label>
+            <textarea id="input-sample-msg" rows="6">🔥 Smart TV Samsung 50" Crystal UHD 4K
+De ~R$ 2.599,00~ por R$ 1.899,00 no Pix
+ou em até 10x de R$ 199,90 sem juros
+🎟️ Cupom: MELI200
+🚚 Frete grátis
+👉 https://mercadolivre.com/sec/1Exemplo</textarea>
+          </div>
+
+          <div class="wa-preview">
+            <div class="wa-bubble" id="template-preview-output"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Testar Conversão Real de Link (Mercado Livre ou Shopee)</h2>
+        </div>
+        <p class="muted small">Resolve redirecionamentos, limpa o rastreamento anterior e gera o seu link de afiliado (ML ou Shopee) sem enviar nada para o grupo.</p>
+        <div class="inline-form">
+          <input id="input-ml-test" type="text" placeholder="Cole um link do Mercado Livre ou da Shopee (ex: https://s.shopee.com.br/... ou https://mercadolivre.com/sec/...)" />
+          <button id="btn-ml-test" class="btn btn-primary">Converter Agora</button>
+        </div>
+        <pre id="ml-test-output" class="code-output hidden"></pre>
+      </div>
+    </section>
+
+    <!-- CONFIGURAÇÕES -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Regras de Deduplicação, Anti-Ban e Afiliado</h2>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="input-dedup-hours">Janela de Deduplicação (horas)</label>
+            <input id="input-dedup-hours" type="number" min="1" max="720" value="24" />
+            <small class="muted">Produtos repetidos dentro dessa janela são bloqueados, exceto se o preço cair.</small>
+          </div>
+
+          <div class="form-group">
+            <label for="input-ml-tag">Etiqueta / Tag de Afiliado ML (opcional)</label>
+            <input id="input-ml-tag" type="text" placeholder="Ex: grupo_whatsapp" />
+            <small class="muted">Deixe vazio para usar a etiqueta padrão da sua conta no Link Builder.</small>
+          </div>
+
+          <div class="form-group">
+            <label for="input-min-delay">Delay Mínimo entre Envios (segundos)</label>
+            <input id="input-min-delay" type="number" min="1" max="300" value="8" />
+          </div>
+
+          <div class="form-group">
+            <label for="input-max-delay">Delay Máximo entre Envios (segundos)</label>
+            <input id="input-max-delay" type="number" min="1" max="600" value="20" />
+          </div>
+
+          <div class="form-group">
+            <label for="select-queue-strategy">Estratégia da Fila de Disparo</label>
+            <select id="select-queue-strategy">
+              <option value="SMART">Inteligente (Melhor potencial de venda + frescor)</option>
+              <option value="LIFO">Mais recente primeiro (LIFO)</option>
+              <option value="FIFO">Ordem de chegada (FIFO clássico)</option>
+            </select>
+            <small class="muted">No modo Inteligente, prioriza cupons novos, ofertas repetidas em vários grupos, maior % de desconto e mais recentes.</small>
+          </div>
+
+          <div class="form-group">
+            <label for="input-max-queue-age">Tempo Máximo na Fila antes de Expirar (minutos)</label>
+            <input id="input-max-queue-age" type="number" min="0" max="180" value="15" />
+            <small class="muted">Ofertas esperando mais que esse limite são descartadas como EXPIRED (0 = sem expiração).</small>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="group-item-left" style="cursor:pointer;">
+            <input id="input-clean-ml-image" type="checkbox" checked />
+            <span>Usar sempre a foto oficial limpa do Mercado Livre (ignora fotos com marca d'água/banner dos grupos fonte)</span>
+          </label>
+        </div>
+
+        <div class="card-actions">
+          <button id="btn-save-settings" class="btn btn-primary">Salvar Configurações</button>
+          <span id="settings-save-msg" class="save-msg"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTÓRICO -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Histórico de Ofertas</h2>
+          <div class="inline-controls">
+            <select id="filter-offer-status">
+              <option value="ALL">Todos os status</option>
+              <option value="SENT">Enviadas</option>
+              <option value="QUEUED">Na Fila</option>
+              <option value="DUPLICATE">Duplicadas</option>
+              <option value="EXPIRED">Expiradas na Fila</option>
+              <option value="SESSION_EXPIRED">Sessão Expirada</option>
+              <option value="ERROR">Erros</option>
+            </select>
+            <button id="btn-refresh-offers" class="btn btn-secondary btn-sm">Atualizar</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="offers-table">
+            <thead>
+              <tr>
+                <th>Hora</th>
+                <th>Status</th>
+                <th>Grupo Fonte</th>
+                <th>Produto</th>
+                <th>Preço</th>
+                <th>Cupom</th>
+                <th>Link Convertido</th>
+              </tr>
+            </thead>
+            <tbody id="offers-tbody">
+              <tr><td colspan="7" class="muted center">Nenhuma oferta registrada ainda.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
