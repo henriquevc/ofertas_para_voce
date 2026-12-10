@@ -145,21 +145,52 @@ export function renderCouponTemplate(
       .replace(/MERCADO\s+LIVRE/g, 'SHOPEE');
   }
 
+  const couponsList =
+    data.coupons && data.coupons.length > 1 ? data.coupons : null;
+
+  if (couponsList) {
+    tpl = tpl
+      .replace(/CUPOM\s+NOVO/g, 'CUPONS NOVOS')
+      .replace(/Cupom\s+Novo/gi, 'Cupons Novos')
+      .replace(/Ative\s+o\s+cupom/gi, 'Ative os cupons');
+  }
+
   const titulo =
     data.title?.trim() ||
     (store === 'shopee'
-      ? 'Cupom Novo na Shopee'
-      : 'Cupom Novo no Mercado Livre');
+      ? couponsList
+        ? 'Cupons Novos na Shopee'
+        : 'Cupom Novo na Shopee'
+      : couponsList
+        ? 'Cupons Novos no Mercado Livre'
+        : 'Cupom Novo no Mercado Livre');
   const desconto = data.couponDiscount?.trim() || '';
   const cupom = data.coupon?.trim() || '';
   const observacao = data.notes?.trim() || '';
 
-  const descontoLinha = desconto ? `💸 *${desconto}*\n` : '';
-  const cupomLinha = cupom
-    ? isCouponCode(cupom)
-      ? `🔑 *Cupom:* \`${cupom}\`\n`
-      : `🔑 *Cupom:* ${cupom}\n`
-    : '';
+  let descontoLinha: string;
+  let cupomLinha: string;
+
+  if (couponsList) {
+    const blocks = couponsList.map((entry) => {
+      const codeFormatted = isCouponCode(entry.code)
+        ? `🔑 *Cupom:* \`${entry.code}\``
+        : `🔑 *Cupom:* ${entry.code}`;
+      return entry.discount
+        ? `💸 *${entry.discount}*\n${codeFormatted}`
+        : codeFormatted;
+    });
+    descontoLinha = '';
+    cupomLinha = `${blocks.join('\n\n')}\n\n`;
+  } else {
+    descontoLinha = desconto ? `💸 *${desconto}*\n` : '';
+    cupomLinha = cupom
+      ? isCouponCode(cupom)
+        ? `🔑 *Cupom:* \`${cupom}\`\n`
+        : `🔑 *Cupom:* ${cupom}\n`
+      : '';
+  }
+
   const observacaoLinha = observacao ? `ℹ️ ${observacao}\n` : '';
 
   const replacements: Record<string, string> = {

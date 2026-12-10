@@ -6,6 +6,7 @@ import {
   MlSessionExpiredError,
   type MlLinkGenerator,
 } from '../ml/linkGenerator.js';
+import { getNextMlCouponImage } from '../ml/couponImages.js';
 import {
   buildHighResMlImageCandidates,
   downloadBestMlImage,
@@ -34,7 +35,11 @@ import {
   renderCouponTemplate,
   renderOfferTemplate,
 } from '../parser/templateRenderer.js';
-import type { DispatchQueue } from '../queue/dispatchQueue.js';
+import type { MlSessionManager } from '../ml/sessionManager.js';
+import type {
+  DispatchQueue,
+  DispatchScoreSnapshot,
+} from '../queue/dispatchQueue.js';
 import { ShopeeLinkGenerator } from '../shopee/linkGenerator.js';
 import {
   extractShopeeUrls,
@@ -52,6 +57,7 @@ export interface OfferProcessorDeps {
   settingsRepo: SettingsRepository;
   offersRepo: OffersRepository;
   linkGenerator: MlLinkGenerator;
+  mlSession?: MlSessionManager;
   shopeeGenerator?: ShopeeLinkGenerator;
   shopeeFetch?: FetchLike;
   whatsapp: BaileysClient;
@@ -76,6 +82,7 @@ export interface ManualOfferFetchResult {
   canonicalUrl: string;
   title: string | null;
   price: number | null;
+  originalPrice: number | null;
   imageUrl: string | null;
 }
 
@@ -129,6 +136,92 @@ export function detectPriceMismatch(
   return null;
 }
 
+export interface OfferScoreEvaluation {
+  score: number;
+  parts: string[];
+}
+
+/**
+ * Avalia o score inicial de potencial de conversão (0..110) de uma oferta
+ * e retorna o detalhamento legível de cada critério pontuado.
+ */
+export function evaluateOfferScore(input: {
+  originalPrice?: number | null;
+  currentPrice?: number | null;
+  coupon?: string | null;
+  notes?: string | null;
+  isPriceDrop?: boolean;
+  sales?: number;
+}): OfferScoreEvaluation {
+  let score = 0;
+  const parts: string[] = [];
+
+  if (
+    input.originalPrice &&
+    input.currentPrice &&
+    input.originalPrice > input.currentPrice &&
+    input.currentPrice > 0
+  ) {
+    const discountPct =
+      ((input.originalPrice - input.currentPrice) / input.originalPrice) * 100;
+    const pts = Math.min(35, Math.round(discountPct * 0.7));
+    if (pts > 0) {
+      score += pts;
+      parts.push(`Desc ${Math.round(discountPct)}% (+${pts})`);
+    }
+  }
+
+  if (input.isPriceDrop) {
+    score += 20;
+    parts.push('Queda preço (+20)');
+  }
+
+  if (input.coupon && input.coupon.trim()) {
+    score += 15;
+    parts.push('Cupom (+15)');
+  }
+
+  if (input.notes) {
+    if (/menor\s+pre[cç]o/i.test(input.notes)) {
+      score += 15;
+      parts.push('Menor preço (+15)');
+    }
+    if (/frete\s+gr[aá]tis|entrega\s+full|no\s+pix|com\s+moedas/i.test(input.notes)) {
+      score += 5;
+      parts.push('Benefícios (+5)');
+    }
+  }
+
+  if (input.sales && input.sales > 0) {
+    const pts = Math.min(20, Math.floor(Math.log10(input.sales + 1) * 6));
+    if (pts > 0) {
+      score += pts;
+      parts.push(`Vendas (+${pts})`);
+    }
+  }
+
+  return { score, parts };
+}
+
+export function formatOfferScoreDetails(
+  baseParts: string[],
+  snapshot?: DispatchScoreSnapshot,
+): string {
+  const parts = baseParts.length > 0 ? [...baseParts] : ['Base 0'];
+
+  if (snapshot) {
+    if (snapshot.groupBoost > 0) {
+      const plural = snapshot.groupMentions > 1 ? 'grupos' : 'grupo';
+      parts.push(`+${snapshot.groupMentions} ${plural} (+${snapshot.groupBoost})`);
+    }
+    if (snapshot.freshnessBonus > 0) {
+      parts.push(`Frescor (+${snapshot.freshnessBonus})`);
+    }
+  }
+
+  return parts.join(' • ');
+}
+
 /**
  * Calcula o score inicial de potencial de conversão (0..110) de uma oferta
  * para a fila inteligente (SMART), priorizando maior % de desconto, queda de preço,
@@ -142,41 +235,7 @@ export function computeOfferScore(input: {
   isPriceDrop?: boolean;
   sales?: number;
 }): number {
-  let score = 0;
-
-  if (
-    input.originalPrice &&
-    input.currentPrice &&
-    input.originalPrice > input.currentPrice &&
-    input.currentPrice > 0
-  ) {
-    const discountPct =
-      ((input.originalPrice - input.currentPrice) / input.originalPrice) * 100;
-    score += Math.min(35, Math.round(discountPct * 0.7));
-  }
-
-  if (input.isPriceDrop) {
-    score += 20;
-  }
-
-  if (input.coupon && input.coupon.trim()) {
-    score += 15;
-  }
-
-  if (input.notes) {
-    if (/menor\s+pre[cç]o/i.test(input.notes)) {
-      score += 15;
-    }
-    if (/frete\s+gr[aá]tis|entrega\s+full|no\s+pix|com\s+moedas/i.test(input.notes)) {
-      score += 5;
-    }
-  }
-
-  if (input.sales && input.sales > 0) {
-    score += Math.min(20, Math.floor(Math.log10(input.sales + 1) * 6));
-  }
-
-  return score;
+  return evaluateOfferScore(input).score;
 }
 
 export class OfferProcessor extends EventEmitter {
@@ -192,6 +251,69 @@ export class OfferProcessor extends EventEmitter {
 
   setSearchMatcher(matcher: SearchMatcher): void {
     this.searchMatcher = matcher;
+  }
+
+  /**
+   * Envia um anúncio de cupom imediatamente ao grupo destino, sem passar pela fila
+   * de ofertas (evitando esperar o intervalo de 6-10 min e não roubando o turno de promoções reais).
+   */
+  private async sendCouponImmediately(params: {
+    offerId: number;
+    destGroup: string;
+    renderedMessage: string;
+    imageBuffer: Buffer | null;
+    affiliateUrl: string;
+    reason: string;
+  }): Promise<void> {
+    const {
+      offerId,
+      destGroup,
+      renderedMessage,
+      imageBuffer,
+      affiliateUrl,
+      reason,
+    } = params;
+
+    let lastError: Error | null = null;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        await this.deps.whatsapp.sendOffer(destGroup, renderedMessage, {
+          buffer: imageBuffer,
+        });
+        this.deps.offersRepo.updateStatus(offerId, 'SENT', {
+          affiliateUrl,
+          renderedMessage,
+          reason,
+        });
+        logger.info('pipeline', 'Cupom enviado imediatamente ao grupo destino', {
+          offerId,
+          destGroup,
+          affiliateUrl,
+          hasImage: Boolean(imageBuffer),
+        });
+        this.emit('offerUpdated');
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (attempt < 2) {
+          logger.warn('pipeline', 'Falha transitória ao enviar cupom imediato; tentando novamente', {
+            offerId,
+            attempt,
+            error: lastError.message,
+          });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+    }
+
+    this.deps.offersRepo.updateStatus(offerId, 'ERROR', {
+      reason: lastError?.message ?? 'Erro ao enviar cupom imediatamente',
+    });
+    logger.error('pipeline', 'Falha definitiva ao enviar cupom imediato', {
+      offerId,
+      error: lastError?.message,
+    });
+    this.emit('offerUpdated');
   }
 
   /**
@@ -340,14 +462,24 @@ export class OfferProcessor extends EventEmitter {
       }
     }
 
-    // Em anúncios de cupom novo, deduplica pelo CÓDIGO do cupom (ex: coupon:BLACKMELI)
+    // Em anúncios de cupom novo, deduplica pelo CÓDIGO (ou lista de códigos) do cupom
     // em vez do produto de vitrine aleatório usado no link de ativação
+    const couponCodesKey =
+      parsed.coupons && parsed.coupons.length > 1
+        ? parsed.coupons
+            .map((c) => c.code.toUpperCase())
+            .sort()
+            .join(',')
+        : null;
+
     const effectiveDedupKey =
-      isCouponPost && parsed.coupon
-        ? `coupon:${parsed.coupon.toUpperCase()}`
-        : isCouponPost
-          ? `coupon-url:${resolved.dedupKey}`
-          : resolved.dedupKey;
+      isCouponPost && couponCodesKey
+        ? `coupon-list:${couponCodesKey}`
+        : isCouponPost && parsed.coupon
+          ? `coupon:${parsed.coupon.toUpperCase()}`
+          : isCouponPost
+            ? `coupon-url:${resolved.dedupKey}`
+            : resolved.dedupKey;
 
     // Deduplicação inteligente (24h por padrão; libera automaticamente em caso de queda de preço)
     const dedup = this.deps.offersRepo.checkDuplicate(
@@ -446,10 +578,23 @@ export class OfferProcessor extends EventEmitter {
     }
 
     // Estratégia de imagem e enriquecimento:
-    // - Anúncio de CUPOM NOVO: NÃO puxa foto/título de produto aleatório do link de ativação! Envia limpo no template de cupom.
+    // - Anúncio de CUPOM NOVO: usa uma foto rotativa do Mercado Livre (assets/ml-coupons/),
+    //   sem puxar foto/título de produto aleatório do link de ativação.
     // - Oferta de PRODUTO: prioriza sempre a foto oficial limpa do Mercado Livre (sem marca d'água/banner).
     let imageBuffer: Buffer | null = null;
     const finalParsed: ParsedOffer = { ...parsed };
+
+    if (isCouponPost) {
+      const couponImg = getNextMlCouponImage();
+      if (couponImg) {
+        imageBuffer = couponImg.buffer;
+        logger.debug(
+          'pipeline',
+          'Imagem rotativa do Mercado Livre selecionada para cupom',
+          { filename: couponImg.filename },
+        );
+      }
+    }
 
     if (!isCouponPost) {
       const needsProductTitle = (t: string | null) =>
@@ -522,6 +667,16 @@ export class OfferProcessor extends EventEmitter {
           link: affiliateUrl,
         });
 
+    const scoreEval = isCouponPost
+      ? null
+      : evaluateOfferScore({
+          originalPrice: finalParsed.originalPrice,
+          currentPrice: finalParsed.currentPrice,
+          coupon: finalParsed.coupon,
+          notes: finalParsed.notes,
+          isPriceDrop: Boolean(dedup.reason && /queda de preço/i.test(dedup.reason)),
+        });
+
     const offerId = this.deps.offersRepo.insert({
       dedupKey: effectiveDedupKey,
       mlbId: isCouponPost ? null : resolved.mlbId,
@@ -538,11 +693,11 @@ export class OfferProcessor extends EventEmitter {
       reason: isCouponPost
         ? 'Anúncio de cupom'
         : (dedup.reason ?? null),
+      score: scoreEval ? scoreEval.score : null,
+      scoreDetails: scoreEval ? formatOfferScoreDetails(scoreEval.parts) : null,
       rawMessage: msg.text,
       renderedMessage,
     });
-
-    this.emit('offerUpdated');
 
     // Alimenta também o pool e matching da busca customizada (com link afiliado e foto já prontos)
     if (this.searchMatcher) {
@@ -575,41 +730,61 @@ export class OfferProcessor extends EventEmitter {
     }
 
     const destGroup = settings.destinationGroup;
-    const baseScore = computeOfferScore({
-      originalPrice: finalParsed.originalPrice,
-      currentPrice: finalParsed.currentPrice,
-      coupon: finalParsed.coupon,
-      notes: finalParsed.notes,
-      isPriceDrop: Boolean(dedup.reason && /queda de preço/i.test(dedup.reason)),
-    });
+
+    // Cupons são enviados IMEDIATAMENTE fora da fila de ofertas para não esperar
+    // o intervalo de 6-10 min e não roubar o turno de promoções reais.
+    if (isCouponPost) {
+      await this.sendCouponImmediately({
+        offerId,
+        destGroup,
+        renderedMessage,
+        imageBuffer,
+        affiliateUrl,
+        reason: 'Anúncio de cupom (envio imediato)',
+      });
+      return;
+    }
+
+    const baseScore = scoreEval?.score ?? 0;
+    const baseParts = scoreEval?.parts ?? [];
 
     this.deps.queue.enqueue({
       id: `offer-${offerId}`,
       offerId,
-      kind: isCouponPost ? 'coupon' : 'group_offer',
+      kind: 'group_offer',
       dedupKey: effectiveDedupKey,
       baseScore,
       description: finalParsed.title || resolved.canonicalUrl,
-      execute: async () => {
+      execute: async (scoreSnapshot) => {
         await this.deps.whatsapp.sendOffer(destGroup, renderedMessage, {
           buffer: imageBuffer,
         });
+        const finalScore = scoreSnapshot?.effectiveScore ?? baseScore;
+        const finalScoreDetails = formatOfferScoreDetails(baseParts, scoreSnapshot);
         this.deps.offersRepo.updateStatus(offerId, 'SENT', {
           affiliateUrl,
           renderedMessage,
           reason: dedup.reason ?? null,
+          score: finalScore,
+          scoreDetails: finalScoreDetails,
         });
         logger.info('pipeline', 'Oferta enviada com sucesso ao grupo destino', {
           offerId,
           destGroup,
           affiliateUrl,
+          score: finalScore,
+          scoreDetails: finalScoreDetails,
         });
         this.emit('offerUpdated');
       },
-      onExpire: (ageMs) => {
+      onExpire: (ageMs, scoreSnapshot) => {
         const mins = Math.max(1, Math.round(ageMs / 60_000));
+        const finalScore = scoreSnapshot?.effectiveScore ?? baseScore;
+        const finalScoreDetails = formatOfferScoreDetails(baseParts, scoreSnapshot);
         this.deps.offersRepo.updateStatus(offerId, 'EXPIRED', {
           reason: `Expirou na fila após ${mins} min (limite: ${settings.maxQueueAgeMinutes} min)`,
+          score: finalScore,
+          scoreDetails: finalScoreDetails,
         });
         this.emit('offerUpdated');
       },
@@ -620,6 +795,7 @@ export class OfferProcessor extends EventEmitter {
         this.emit('offerUpdated');
       },
     });
+    this.emit('offerUpdated');
   }
 
   /**
@@ -655,12 +831,22 @@ export class OfferProcessor extends EventEmitter {
     const parsed = parseOfferMessage(msg.text, { store: 'shopee' });
     const isCouponPost = Boolean(parsed.isCouponAnnouncement);
 
+    const couponCodesKey =
+      parsed.coupons && parsed.coupons.length > 1
+        ? parsed.coupons
+            .map((c) => c.code.toUpperCase())
+            .sort()
+            .join(',')
+        : null;
+
     const effectiveDedupKey =
-      isCouponPost && parsed.coupon
-        ? `coupon:shopee:${parsed.coupon.toUpperCase()}`
-        : isCouponPost
-          ? `coupon-url:${resolved.dedupKey}`
-          : resolved.dedupKey;
+      isCouponPost && couponCodesKey
+        ? `coupon-list:shopee:${couponCodesKey}`
+        : isCouponPost && parsed.coupon
+          ? `coupon:shopee:${parsed.coupon.toUpperCase()}`
+          : isCouponPost
+            ? `coupon-url:${resolved.dedupKey}`
+            : resolved.dedupKey;
 
     const dedup = this.deps.offersRepo.checkDuplicate(
       effectiveDedupKey,
@@ -825,6 +1011,17 @@ export class OfferProcessor extends EventEmitter {
           store: 'shopee',
         });
 
+    const scoreEval = isCouponPost
+      ? null
+      : evaluateOfferScore({
+          originalPrice: finalParsed.originalPrice,
+          currentPrice: finalParsed.currentPrice,
+          coupon: finalParsed.coupon,
+          notes: finalParsed.notes,
+          isPriceDrop: Boolean(dedup.reason && /queda de preço/i.test(dedup.reason)),
+          sales: shopeeSales,
+        });
+
     const offerId = this.deps.offersRepo.insert({
       dedupKey: effectiveDedupKey,
       mlbId: null,
@@ -839,11 +1036,11 @@ export class OfferProcessor extends EventEmitter {
       coupon: finalParsed.coupon,
       status: 'QUEUED',
       reason: isCouponPost ? 'Anúncio de cupom Shopee' : (dedup.reason ?? null),
+      score: scoreEval ? scoreEval.score : null,
+      scoreDetails: scoreEval ? formatOfferScoreDetails(scoreEval.parts) : null,
       rawMessage: msg.text,
       renderedMessage,
     });
-
-    this.emit('offerUpdated');
 
     if (this.searchMatcher) {
       void this.searchMatcher
@@ -877,42 +1074,60 @@ export class OfferProcessor extends EventEmitter {
     }
 
     const destGroup = settings.destinationGroup;
-    const baseScore = computeOfferScore({
-      originalPrice: finalParsed.originalPrice,
-      currentPrice: finalParsed.currentPrice,
-      coupon: finalParsed.coupon,
-      notes: finalParsed.notes,
-      isPriceDrop: Boolean(dedup.reason && /queda de preço/i.test(dedup.reason)),
-      sales: shopeeSales,
-    });
+
+    // Cupons da Shopee também são enviados IMEDIATAMENTE fora da fila de ofertas
+    if (isCouponPost) {
+      await this.sendCouponImmediately({
+        offerId,
+        destGroup,
+        renderedMessage,
+        imageBuffer,
+        affiliateUrl,
+        reason: 'Anúncio de cupom Shopee (envio imediato)',
+      });
+      return;
+    }
+
+    const baseScore = scoreEval?.score ?? 0;
+    const baseParts = scoreEval?.parts ?? [];
 
     this.deps.queue.enqueue({
       id: `offer-${offerId}`,
       offerId,
-      kind: isCouponPost ? 'coupon' : 'group_offer',
+      kind: 'group_offer',
       dedupKey: effectiveDedupKey,
       baseScore,
       description: finalParsed.title || resolved.canonicalUrl,
-      execute: async () => {
+      execute: async (scoreSnapshot) => {
         await this.deps.whatsapp.sendOffer(destGroup, renderedMessage, {
           buffer: imageBuffer,
         });
+        const finalScore = scoreSnapshot?.effectiveScore ?? baseScore;
+        const finalScoreDetails = formatOfferScoreDetails(baseParts, scoreSnapshot);
         this.deps.offersRepo.updateStatus(offerId, 'SENT', {
           affiliateUrl,
           renderedMessage,
           reason: dedup.reason ?? null,
+          score: finalScore,
+          scoreDetails: finalScoreDetails,
         });
         logger.info('pipeline', 'Oferta Shopee enviada com sucesso ao grupo destino', {
           offerId,
           destGroup,
           affiliateUrl,
+          score: finalScore,
+          scoreDetails: finalScoreDetails,
         });
         this.emit('offerUpdated');
       },
-      onExpire: (ageMs) => {
+      onExpire: (ageMs, scoreSnapshot) => {
         const mins = Math.max(1, Math.round(ageMs / 60_000));
+        const finalScore = scoreSnapshot?.effectiveScore ?? baseScore;
+        const finalScoreDetails = formatOfferScoreDetails(baseParts, scoreSnapshot);
         this.deps.offersRepo.updateStatus(offerId, 'EXPIRED', {
           reason: `Expirou na fila após ${mins} min (limite: ${settings.maxQueueAgeMinutes} min)`,
+          score: finalScore,
+          scoreDetails: finalScoreDetails,
         });
         this.emit('offerUpdated');
       },
@@ -923,6 +1138,7 @@ export class OfferProcessor extends EventEmitter {
         this.emit('offerUpdated');
       },
     });
+    this.emit('offerUpdated');
   }
 
   /**
@@ -1110,12 +1326,19 @@ export class OfferProcessor extends EventEmitter {
       let title = resolved.socialTitle ?? null;
       let imageUrl = resolved.socialImageUrl ?? null;
       let price: number | null = null;
+      let originalPrice: number | null = null;
 
-      if (!title || !imageUrl) {
-        const enriched = await enrichFromMlPage(trimmed, resolved.canonicalUrl);
+      if (!title || !imageUrl || price === null) {
+        const cookieHeader = this.deps.mlSession?.getCookieHeader() || undefined;
+        const enriched = await enrichFromMlPage(
+          trimmed,
+          resolved.canonicalUrl,
+          cookieHeader,
+        );
         title = title || enriched.title || null;
         imageUrl = imageUrl || enriched.imageUrl || null;
         price = enriched.price ?? null;
+        originalPrice = enriched.originalPrice ?? null;
       }
 
       if (imageUrl) {
@@ -1130,6 +1353,7 @@ export class OfferProcessor extends EventEmitter {
         canonicalUrl: resolved.canonicalUrl,
         title,
         price,
+        originalPrice,
         imageUrl,
       };
     }
@@ -1159,6 +1383,7 @@ export class OfferProcessor extends EventEmitter {
         canonicalUrl: resolved.canonicalUrl,
         title: enriched.title ?? null,
         price: enriched.price ?? null,
+        originalPrice: null,
         imageUrl: enriched.imageUrl ?? null,
       };
     }
@@ -1172,6 +1397,7 @@ export class OfferProcessor extends EventEmitter {
       canonicalUrl: trimmed,
       title: enriched.title ?? null,
       price: enriched.price ?? null,
+      originalPrice: enriched.originalPrice ?? null,
       imageUrl: enriched.imageUrl ?? null,
     };
   }

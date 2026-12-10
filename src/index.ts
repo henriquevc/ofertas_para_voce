@@ -58,6 +58,7 @@ async function bootstrap(): Promise<void> {
     settingsRepo,
     offersRepo,
     linkGenerator,
+    mlSession,
     shopeeGenerator,
     whatsapp,
     queue,

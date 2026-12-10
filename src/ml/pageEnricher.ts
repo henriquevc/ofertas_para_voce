@@ -6,6 +6,7 @@ export interface PageEnrichmentResult {
   title?: string;
   imageUrl?: string;
   price?: number;
+  originalPrice?: number;
 }
 
 function cleanMlTitle(raw: string): string {
@@ -142,6 +143,19 @@ export function parseMetadataFromHtml(
     undefined;
 
   let price: number | undefined;
+  let originalPrice: number | undefined;
+
+  const extractAndesPrice = (el: cheerio.Cheerio<any>): number | undefined => {
+    if (!el || el.length === 0) return undefined;
+    const rawFrac = el.find('.andes-money-amount__fraction').first().text().trim();
+    if (!rawFrac) return undefined;
+    const digitsFrac = rawFrac.replace(/\./g, '').replace(/[^\d]/g, '');
+    if (!digitsFrac) return undefined;
+    const rawCents = el.find('.andes-money-amount__cents').first().text().trim().replace(/[^\d]/g, '');
+    const cents = rawCents ? rawCents.padEnd(2, '0').slice(0, 2) : '00';
+    const num = Number(`${digitsFrac}.${cents}`);
+    return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : undefined;
+  };
 
   const metaPrice =
     $('meta[property="product:price:amount"]').attr('content') ||
@@ -209,6 +223,35 @@ export function parseMetadataFromHtml(
     }
   });
 
+  // Extração de preços específicos do Mercado Livre (PDP e páginas /social/ com .poly-card)
+  const pdpPriceBox = $('.ui-pdp-price').first();
+  if (pdpPriceBox.length > 0) {
+    if (originalPrice === undefined) {
+      originalPrice = extractAndesPrice(pdpPriceBox.find('.ui-pdp-price__original-value').first());
+    }
+    if (price === undefined) {
+      price = extractAndesPrice(pdpPriceBox.find('.ui-pdp-price__second-line .andes-money-amount').first());
+    }
+  }
+
+  const polyCard = $('.poly-card').first();
+  if (polyCard.length > 0) {
+    if (originalPrice === undefined) {
+      originalPrice = extractAndesPrice(
+        polyCard.find('s.andes-money-amount, .poly-price__previous').first(),
+      );
+    }
+    if (price === undefined) {
+      price = extractAndesPrice(
+        polyCard.find('.poly-price__amount, .poly-price__current .andes-money-amount').first(),
+      );
+    }
+  }
+
+  if (originalPrice !== undefined && price !== undefined && originalPrice <= price) {
+    originalPrice = undefined;
+  }
+
   if (title) {
     title = cleanMlTitle(title);
     if (title.length < 3 || /^mercado\s*li[bv]re$/i.test(title)) {
@@ -227,27 +270,53 @@ export function parseMetadataFromHtml(
     }
   }
 
-  return { title, imageUrl, price };
+  return { title, imageUrl, price, originalPrice };
 }
 
-async function fetchMetadataFromUrl(url: string): Promise<PageEnrichmentResult> {
+async function fetchMetadataFromUrl(
+  url: string,
+  cookieHeader?: string,
+): Promise<PageEnrichmentResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
 
   try {
-    const res = await fetch(url, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
+    const isMlDomain = (u: string) => /mercadoli[bv]re\.com/i.test(u);
+    const buildHeaders = (targetUrl: string): Record<string, string> => {
+      const headers: Record<string, string> = {
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml',
         'Accept-Language': 'pt-BR,pt;q=0.9',
-      },
+      };
+      if (cookieHeader && isMlDomain(targetUrl)) {
+        headers.Cookie = cookieHeader;
+      }
+      return headers;
+    };
+
+    let res = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: buildHeaders(url),
     });
 
     if (!res.ok) {
       return {};
+    }
+
+    // Node fetch remove o header Cookie em redirecionamentos cross-origin (ex: meli.la -> mercadolivre.com.br).
+    // Refaz o GET na URL final do ML com os cookies da sessão para capturar preços com cupom/Pix logado.
+    if (cookieHeader && !isMlDomain(url) && isMlDomain(res.url)) {
+      const authedRes = await fetch(res.url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: buildHeaders(res.url),
+      });
+      if (authedRes.ok) {
+        res = authedRes;
+      }
     }
 
     const html = await res.text();
@@ -277,18 +346,20 @@ export async function enrichGenericProductPage(
 export async function enrichFromMlPage(
   primaryUrl: string,
   fallbackUrl?: string,
+  cookieHeader?: string,
 ): Promise<PageEnrichmentResult> {
-  const first = await fetchMetadataFromUrl(primaryUrl);
-  if (first.imageUrl && first.title) {
+  const first = await fetchMetadataFromUrl(primaryUrl, cookieHeader);
+  if (first.imageUrl && first.title && first.price !== undefined) {
     return first;
   }
 
   if (fallbackUrl && fallbackUrl !== primaryUrl) {
-    const second = await fetchMetadataFromUrl(fallbackUrl);
+    const second = await fetchMetadataFromUrl(fallbackUrl, cookieHeader);
     return {
       title: first.title ?? second.title,
       imageUrl: first.imageUrl ?? second.imageUrl,
       price: first.price ?? second.price,
+      originalPrice: first.originalPrice ?? second.originalPrice,
     };
   }
 

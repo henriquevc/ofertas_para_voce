@@ -1,0 +1,260 @@
+/* Widget flutuante no carrinho do Mercado Livre — Ofertas pra você */
+#opv-coupon-widget {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  z-index: 2147483000;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #ffffff;
+  background: #14082b;
+  border: 1px solid rgba(255, 138, 0, 0.45);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(6, 2, 16, 0.55);
+  overflow: hidden;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+#opv-coupon-widget *,
+#opv-coupon-widget *::before,
+#opv-coupon-widget *::after {
+  box-sizing: border-box;
+}
+
+.opv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: linear-gradient(90deg, #270e52 0%, #190936 100%);
+  border-bottom: 1px solid rgba(196, 168, 255, 0.16);
+}
+
+.opv-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.opv-brand-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #ff6b00 0%, #4a1478 65%, #190836 100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+  color: #ffe066;
+  flex-shrink: 0;
+}
+
+.opv-brand-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.opv-brand-sub {
+  font-size: 11px;
+  color: #c9bce5;
+}
+
+.opv-icon-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(196, 168, 255, 0.18);
+  color: #e2d8f7;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.opv-icon-btn:hover {
+  background: rgba(255, 107, 0, 0.25);
+  color: #ffffff;
+}
+
+.opv-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+#opv-coupon-widget.opv-minimized .opv-body {
+  display: none;
+}
+
+.opv-summary-line {
+  font-size: 12.5px;
+  color: #d6c9ef;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.opv-summary-line strong {
+  color: #ffb800;
+}
+
+.opv-btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.opv-btn-primary {
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 14px;
+  background: #ff6b00;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.opv-btn-primary:hover:not(:disabled) {
+  background: #ff851b;
+}
+
+.opv-btn-primary:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.opv-btn-stop {
+  border: 1px solid rgba(255, 130, 130, 0.45);
+  border-radius: 10px;
+  padding: 11px 12px;
+  background: rgba(255, 82, 82, 0.16);
+  color: #ffb3b3;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.opv-btn-stop:hover {
+  background: rgba(255, 82, 82, 0.28);
+}
+
+.opv-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.opv-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.opv-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ff6b00, #ffb800);
+  transition: width 220ms ease;
+}
+
+.opv-status-text {
+  font-size: 12px;
+  color: #e6dcf8;
+}
+
+.opv-winner-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(37, 211, 102, 0.14);
+  border: 1px solid rgba(37, 211, 102, 0.45);
+  color: #7ef7aa;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.opv-log {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 170px;
+  overflow-y: auto;
+  background: #0e051f;
+  border: 1px solid rgba(196, 168, 255, 0.14);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11.8px;
+}
+
+.opv-log-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: #b7a7d6;
+}
+
+.opv-log-item.opv-ok {
+  color: #73f5a2;
+  font-weight: 600;
+}
+
+.opv-log-item.opv-fail {
+  color: #9f8ec2;
+}
+
+.opv-log-item strong {
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.opv-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(196, 168, 255, 0.14);
+}
+
+.opv-wa-link {
+  font-size: 11.8px;
+  font-weight: 700;
+  color: #5ef094;
+  text-decoration: none;
+}
+
+.opv-wa-link:hover {
+  text-decoration: underline;
+}
+
+.opv-refresh-btn {
+  background: transparent;
+  border: 0;
+  color: #c4b3e6;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.opv-refresh-btn:hover {
+  color: #ffb800;
+}

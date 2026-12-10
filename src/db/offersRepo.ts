@@ -23,6 +23,8 @@ export interface OfferRecord {
   coupon: string | null;
   status: OfferStatus;
   reason: string | null;
+  score: number | null;
+  score_details: string | null;
   raw_message: string | null;
   rendered_message: string | null;
   created_at: number;
@@ -42,6 +44,8 @@ export interface NewOfferInput {
   coupon?: string | null;
   status: OfferStatus;
   reason?: string | null;
+  score?: number | null;
+  scoreDetails?: string | null;
   rawMessage?: string | null;
   renderedMessage?: string | null;
   createdAt?: number;
@@ -72,8 +76,9 @@ export class OffersRepository {
         dedup_key, mlb_id, source_group_jid, source_group_name,
         original_url, canonical_url, affiliate_url, title,
         original_price, price, coupon, status, reason,
+        score, score_details,
         raw_message, rendered_message, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = stmt.run(
@@ -90,6 +95,8 @@ export class OffersRepository {
       input.coupon ?? null,
       input.status,
       input.reason ?? null,
+      input.score ?? null,
+      input.scoreDetails ?? null,
       input.rawMessage ?? null,
       input.renderedMessage ?? null,
       input.createdAt ?? Date.now(),
@@ -105,6 +112,8 @@ export class OffersRepository {
       affiliateUrl?: string | null;
       renderedMessage?: string | null;
       reason?: string | null;
+      score?: number | null;
+      scoreDetails?: string | null;
     },
   ): void {
     const stmt = this.database.db.prepare(`
@@ -112,7 +121,9 @@ export class OffersRepository {
       SET status = ?,
           affiliate_url = COALESCE(?, affiliate_url),
           rendered_message = COALESCE(?, rendered_message),
-          reason = ?
+          reason = ?,
+          score = COALESCE(?, score),
+          score_details = COALESCE(?, score_details)
       WHERE id = ?
     `);
     stmt.run(
@@ -120,6 +131,8 @@ export class OffersRepository {
       extra?.affiliateUrl ?? null,
       extra?.renderedMessage ?? null,
       extra?.reason ?? null,
+      extra?.score ?? null,
+      extra?.scoreDetails ?? null,
       id,
     );
   }

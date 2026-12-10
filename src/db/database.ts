@@ -40,6 +40,8 @@ export class AppDatabase {
         coupon TEXT,
         status TEXT NOT NULL,
         reason TEXT,
+        score INTEGER,
+        score_details TEXT,
         raw_message TEXT,
         rendered_message TEXT,
         created_at INTEGER NOT NULL
@@ -144,6 +146,22 @@ export class AppDatabase {
       CREATE INDEX IF NOT EXISTS idx_recent_pool_created
         ON recent_offer_pool (created_at DESC);
     `);
+
+    this.ensureColumnExists('offers', 'score', 'INTEGER');
+    this.ensureColumnExists('offers', 'score_details', 'TEXT');
+  }
+
+  private ensureColumnExists(
+    table: string,
+    column: string,
+    definition: string,
+  ): void {
+    const columns = this.db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all() as Array<{ name: string }>;
+    if (!columns.some((col) => col.name === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   close(): void {

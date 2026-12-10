@@ -5,6 +5,15 @@ import { logger } from '../utils/logger.js';
 
 export type DispatchJobKind = 'group_offer' | 'coupon' | 'custom_search';
 
+export interface DispatchScoreSnapshot {
+  baseScore: number;
+  groupMentions: number;
+  groupBoost: number;
+  freshnessBonus: number;
+  effectiveScore: number;
+  ageMinutes: number;
+}
+
 export interface DispatchJob {
   id: string;
   offerId: number;
@@ -13,9 +22,9 @@ export interface DispatchJob {
   dedupKey?: string;
   baseScore?: number;
   enqueuedAt?: number;
-  execute: () => Promise<void>;
+  execute: (scoreSnapshot?: DispatchScoreSnapshot) => Promise<void>;
   onError?: (err: Error) => void;
-  onExpire?: (ageMs: number) => void;
+  onExpire?: (ageMs: number, scoreSnapshot?: DispatchScoreSnapshot) => void;
 }
 
 interface InternalJob extends DispatchJob {
@@ -35,16 +44,32 @@ function randomBetween(min: number, max: number): number {
   return Math.floor(low + Math.random() * (high - low + 1));
 }
 
+export function computeEffectiveQueueScoreSnapshot(
+  job: Pick<InternalJob, 'baseScore' | 'groupMentions' | 'enqueuedAt'>,
+  now: number,
+  maxAgeMs: number,
+): DispatchScoreSnapshot {
+  const ageMs = Math.max(0, now - job.enqueuedAt);
+  const effectiveWindow = maxAgeMs > 0 ? maxAgeMs : 15 * 60_000;
+  const freshnessRatio = Math.max(0, 1 - ageMs / effectiveWindow);
+  const freshnessBonus = Math.round(freshnessRatio * MAX_FRESHNESS_BONUS);
+  const groupBoost = job.groupMentions * GROUP_MENTION_BOOST;
+  return {
+    baseScore: job.baseScore,
+    groupMentions: job.groupMentions,
+    groupBoost,
+    freshnessBonus,
+    effectiveScore: job.baseScore + groupBoost + freshnessBonus,
+    ageMinutes: Math.round(ageMs / 60_000),
+  };
+}
+
 export function computeEffectiveQueueScore(
   job: Pick<InternalJob, 'baseScore' | 'groupMentions' | 'enqueuedAt'>,
   now: number,
   maxAgeMs: number,
 ): number {
-  const ageMs = Math.max(0, now - job.enqueuedAt);
-  const effectiveWindow = maxAgeMs > 0 ? maxAgeMs : 15 * 60_000;
-  const freshnessRatio = Math.max(0, 1 - ageMs / effectiveWindow);
-  const freshnessBonus = Math.round(freshnessRatio * MAX_FRESHNESS_BONUS);
-  return job.baseScore + job.groupMentions * GROUP_MENTION_BOOST + freshnessBonus;
+  return computeEffectiveQueueScoreSnapshot(job, now, maxAgeMs).effectiveScore;
 }
 
 export class DispatchQueue extends EventEmitter {
@@ -65,6 +90,22 @@ export class DispatchQueue extends EventEmitter {
       processing: this.processing,
       paused: this.paused,
     };
+  }
+
+  getQueuedScores(now = Date.now()): Map<number, DispatchScoreSnapshot> {
+    const { maxQueueAgeMinutes } = this.settingsRepo.getAll();
+    const maxAgeMs = Math.max(0, maxQueueAgeMinutes) * 60_000;
+    const scores = new Map<number, DispatchScoreSnapshot>();
+
+    for (const item of this.items) {
+      if (item.kind === 'custom_search') continue;
+      scores.set(
+        item.offerId,
+        computeEffectiveQueueScoreSnapshot(item, now, maxAgeMs),
+      );
+    }
+
+    return scores;
   }
 
   enqueue(job: DispatchJob): void {
@@ -134,6 +175,61 @@ export class DispatchQueue extends EventEmitter {
   }
 
   /**
+   * Dispara imediatamente uma oferta que ainda está aguardando na fila,
+   * ignorando o delay anti-ban e o estado de pausa.
+   * Retorna false se a oferta não estiver mais na fila.
+   */
+  async dispatchNow(offerId: number): Promise<boolean> {
+    const idx = this.items.findIndex(
+      (item) => item.offerId === offerId && item.kind !== 'custom_search',
+    );
+    if (idx === -1) return false;
+
+    const [job] = this.items.splice(idx, 1);
+    const { maxQueueAgeMinutes } = this.settingsRepo.getAll();
+    const maxAgeMs = Math.max(0, maxQueueAgeMinutes) * 60_000;
+    const scoreSnapshot = computeEffectiveQueueScoreSnapshot(
+      job,
+      Date.now(),
+      maxAgeMs,
+    );
+    this.emit('updated', this.getStatus());
+
+    logger.info('queue', 'Disparo manual imediato solicitado para oferta na fila', {
+      offerId: job.offerId,
+      kind: job.kind,
+      score: scoreSnapshot.effectiveScore,
+    });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const watchdog = setTimeout(() => {
+          reject(new Error('Watchdog: envio excedeu 45 segundos sem resposta'));
+        }, 45_000);
+        job
+          .execute(scoreSnapshot)
+          .then(() => {
+            clearTimeout(watchdog);
+            resolve();
+          })
+          .catch((err) => {
+            clearTimeout(watchdog);
+            reject(err);
+          });
+      });
+      this.lastDispatchedAt = Date.now();
+      this.emit('updated', this.getStatus());
+      this.scheduleNext();
+      return true;
+    } catch (err) {
+      this.items.push(job);
+      this.emit('updated', this.getStatus());
+      this.scheduleNext();
+      throw err;
+    }
+  }
+
+  /**
    * Remove da fila ofertas de grupo/cupom que ultrapassaram o tempo máximo configurado (TTL).
    * Alertas de Busca Customizada (DM) não são descartados por competição da fila de grupo.
    */
@@ -152,13 +248,19 @@ export class DispatchQueue extends EventEmitter {
       if (ageMs > maxAgeMs) {
         this.items.splice(i, 1);
         expiredCount += 1;
+        const scoreSnapshot = computeEffectiveQueueScoreSnapshot(
+          item,
+          now,
+          maxAgeMs,
+        );
         logger.info('queue', 'Oferta descartada por expiração na fila (TTL)', {
           offerId: item.offerId,
           ageMinutes: Math.round(ageMs / 60_000),
           maxQueueAgeMinutes,
+          score: scoreSnapshot.effectiveScore,
         });
         try {
-          item.onExpire?.(ageMs);
+          item.onExpire?.(ageMs, scoreSnapshot);
         } catch {
           // ignora erro no callback de expiração
         }
@@ -252,6 +354,8 @@ export class DispatchQueue extends EventEmitter {
     const job = this.pickNextJob(queueStrategy, maxAgeMs, now);
     if (!job) return;
 
+    const scoreSnapshot = computeEffectiveQueueScoreSnapshot(job, now, maxAgeMs);
+
     this.processing = true;
     this.emit('updated', this.getStatus());
 
@@ -263,7 +367,7 @@ export class DispatchQueue extends EventEmitter {
           reject(new Error('Watchdog: envio excedeu 45 segundos sem resposta'));
         }, 45_000);
         job
-          .execute()
+          .execute(scoreSnapshot)
           .then(() => {
             clearTimeout(watchdog);
             resolve();

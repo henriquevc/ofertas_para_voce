@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ofertas pra você — Cupons ML</title>
+  <link rel="stylesheet" href="./popup.css" />
+  <script src="./config.js"></script>
+</head>
+<body>
+  <header class="popup-header">
+    <div class="popup-brand">
+      <img src="./icons/icon48.png" alt="Ofertas pra você" width="32" height="32" class="popup-logo" />
+      <div>
+        <h1>Ofertas pra você</h1>
+        <p id="sync-status">Sincronizando cupons...</p>
+      </div>
+    </div>
+    <button type="button" id="refresh-btn" class="icon-btn" title="Atualizar cupons">↻</button>
+  </header>
+
+  <main class="popup-main">
+    <a
+      href="https://www.mercadolivre.com.br/gz/cart"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn btn-orange"
+    >
+      Abrir Carrinho do Mercado Livre
+    </a>
+
+    <section class="coupons-section">
+      <div class="section-row">
+        <h2>Cupons ativos do dia</h2>
+        <span id="coupons-badge" class="badge">0</span>
+      </div>
+      <ul id="popup-coupons" class="coupon-list"></ul>
+    </section>
+
+    <a
+      id="wa-group-link"
+      href="https://chat.whatsapp.com/EZ1b05PhDdqDmyfOeUOJaP"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn btn-wa"
+    >
+      Entrar no Grupo do WhatsApp
+    </a>
+
+    <details class="settings-box">
+      <summary>Configurações (API e cupons extras)</summary>
+      <div class="settings-body">
+        <label for="api-url-input">URL da API de cupons</label>
+        <input
+          id="api-url-input"
+          type="url"
+          placeholder="http://localhost:3333/api/public/ml-coupons"
+        />
+
+        <label for="custom-coupons-input">Cupons extras (1 por linha)</label>
+        <textarea
+          id="custom-coupons-input"
+          rows="3"
+          placeholder="EXEMPLO10&#10;CUPOM20"
+        ></textarea>
+
+        <button type="button" id="save-settings-btn" class="btn btn-secondary">
+          Salvar e sincronizar
+        </button>
+        <p id="settings-feedback" class="settings-feedback"></p>
+      </div>
+    </details>
+  </main>
+
+  <script src="./popup.js"></script>
+</body>
+</html>

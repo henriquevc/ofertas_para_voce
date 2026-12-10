@@ -390,7 +390,7 @@ function renderOffersTable(offers) {
   const tbody = $('offers-tbody');
   if (!offers || offers.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="7" class="muted center">Nenhuma oferta registrada ainda.</td></tr>';
+      '<tr><td colspan="9" class="muted center">Nenhuma oferta registrada ainda.</td></tr>';
     return;
   }
 
@@ -424,20 +424,60 @@ function renderOffersTable(offers) {
           ? '<span class="store-tag store-tag-ml">ML</span> '
           : '';
       const defaultOfferName = isShopeeOffer ? 'Oferta Shopee' : 'Oferta ML';
+      const actionHtml =
+        o.status === 'QUEUED'
+          ? `<button type="button" class="btn btn-primary btn-sm" data-send-offer="${o.id}">Enviar agora</button>`
+          : '<span class="muted">—</span>';
+
+      let scoreHtml = '<span class="muted">—</span>';
+      if (o.score !== null && o.score !== undefined) {
+        const numericScore = Number(o.score);
+        const scoreCls =
+          numericScore >= 50
+            ? 'score-high'
+            : numericScore >= 25
+              ? 'score-mid'
+              : 'score-low';
+        const detailsHtml = o.score_details
+          ? `<div class="score-details">${escapeHtml(o.score_details)}</div>`
+          : '';
+        scoreHtml = `<span class="score-badge ${scoreCls}">${numericScore} pts</span>${detailsHtml}`;
+      } else if (/^Anúncio de cupom/i.test(o.reason || '')) {
+        scoreHtml = '<span class="score-badge score-special">Cupom</span>';
+      } else if (/^Envio manual/i.test(o.reason || '')) {
+        scoreHtml = '<span class="score-badge score-special">Manual</span>';
+      }
 
       return `
         <tr title="${escapeHtml(o.reason || '')}">
           <td>${formatTime(o.created_at)}</td>
           <td><strong class="${statusCls}">${escapeHtml(o.status)}</strong></td>
+          <td class="score-cell" title="${escapeHtml(o.score_details || o.reason || '')}">${scoreHtml}</td>
           <td>${escapeHtml(o.source_group_name || o.source_group_jid)}</td>
           <td>${storeTag}${escapeHtml(o.title || o.mlb_id || defaultOfferName)}</td>
           <td>${formatBrl(o.price)}</td>
           <td>${escapeHtml(o.coupon || '—')}</td>
           <td>${linkHtml}</td>
+          <td>${actionHtml}</td>
         </tr>
       `;
     })
     .join('');
+
+  tbody.querySelectorAll('[data-send-offer]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-send-offer');
+      btn.disabled = true;
+      btn.textContent = 'Enviando...';
+      try {
+        await api(`/api/offers/${id}/send`, { method: 'POST' });
+        await loadOffers();
+      } catch (err) {
+        alert(err.message);
+        await loadOffers();
+      }
+    });
+  });
 }
 
 async function loadOffers() {
@@ -763,6 +803,9 @@ function setupManualOfferActions() {
       const m = data.metadata;
       if (m.title && !$('manual-title').value.trim()) {
         $('manual-title').value = m.title;
+      }
+      if (m.originalPrice !== null && m.originalPrice !== undefined && !$('manual-old-price').value.trim()) {
+        $('manual-old-price').value = Number(m.originalPrice).toFixed(2).replace('.', ',');
       }
       if (m.price !== null && m.price !== undefined && !$('manual-price').value.trim()) {
         $('manual-price').value = Number(m.price).toFixed(2).replace('.', ',');

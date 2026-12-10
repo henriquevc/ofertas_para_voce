@@ -11,11 +11,13 @@ import type {
   CustomSearchRepository,
   CustomSearchStatus,
 } from '../db/customSearchRepo.js';
-import type { OffersRepository, OfferStatus } from '../db/offersRepo.js';
+import type {
+  OfferRecord,
+  OffersRepository,
+  OfferStatus,
+} from '../db/offersRepo.js';
 import type { SettingsRepository } from '../db/settingsRepo.js';
 import type { MlSessionManager } from '../ml/sessionManager.js';
-import { MlCouponTester } from '../ml/couponTester.js';
-import { resolveAndSanitizeMlUrl } from '../ml/urlUtils.js';
 import { parseOfferMessage } from '../parser/offerParser.js';
 import {
   renderCouponTemplate,
@@ -39,6 +41,40 @@ export interface WebRouteDeps {
   processor: OfferProcessor;
   broadcastState: () => void;
   broadcastCustomSearches: () => void;
+}
+
+export function attachLiveQueueScores(
+  offers: OfferRecord[],
+  queue: DispatchQueue,
+): OfferRecord[] {
+  const liveScores = queue.getQueuedScores();
+  if (liveScores.size === 0) return offers;
+
+  return offers.map((offer) => {
+    if (offer.status !== 'QUEUED') return offer;
+    const live = liveScores.get(offer.id);
+    if (!live) return offer;
+
+    const baseText = (offer.score_details || '').trim();
+    const extraParts: string[] = [];
+    if (live.groupBoost > 0) {
+      const plural = live.groupMentions > 1 ? 'grupos' : 'grupo';
+      extraParts.push(`+${live.groupMentions} ${plural} (+${live.groupBoost})`);
+    }
+    if (live.freshnessBonus > 0) {
+      extraParts.push(`Frescor (+${live.freshnessBonus})`);
+    }
+
+    const combinedDetails = [baseText || `Base ${live.baseScore}`, ...extraParts]
+      .filter(Boolean)
+      .join(' • ');
+
+    return {
+      ...offer,
+      score: live.effectiveScore,
+      score_details: combinedDetails,
+    };
+  });
 }
 
 export function sanitizeSettingsForClient(settings: BotSettings) {
@@ -399,9 +435,40 @@ export function buildApiRouter(deps: WebRouteDeps): Router {
         ? (req.query.status as OfferStatus)
         : undefined;
 
-    const offers = deps.offersRepo.listRecent(limit, statusParam);
+    const offers = attachLiveQueueScores(
+      deps.offersRepo.listRecent(limit, statusParam),
+      deps.queue,
+    );
     const stats = deps.offersRepo.getStatsToday();
     res.json({ offers, stats });
+  });
+
+  router.post('/offers/:id/send', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de oferta inválido.' });
+      return;
+    }
+
+    try {
+      const dispatched = await deps.queue.dispatchNow(id);
+      if (!dispatched) {
+        res.status(409).json({
+          error:
+            'Esta oferta não está mais na fila (pode já ter sido enviada ou expirada).',
+        });
+        return;
+      }
+      deps.broadcastState();
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao enviar oferta manualmente',
+      });
+    }
   });
 
   router.get('/logs', (_req, res) => {
@@ -467,10 +534,9 @@ export function buildApiRouter(deps: WebRouteDeps): Router {
   });
 
   // =========================================================================
-  // Endpoints públicos para a Landing Page (Testador de Cupons ML)
+  // Endpoints públicos para a Landing Page e Extensão Chrome (Cupons ML)
   // =========================================================================
   const publicRateBuckets = new Map<string, { count: number; resetAt: number }>();
-  const couponTester = new MlCouponTester(deps.mlSession);
 
   router.use('/public', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -484,104 +550,8 @@ export function buildApiRouter(deps: WebRouteDeps): Router {
   });
 
   router.get('/public/ml-coupons', (_req, res) => {
-    const coupons = deps.offersRepo.listRecentMlCoupons(72, 12);
-    res.json({ ok: true, coupons, queueDepth: couponTester.getQueueDepth() });
-  });
-
-  router.get('/public/ml-coupons/test', async (req, res) => {
-    const ip =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0].trim()
-        : req.ip) || 'unknown';
-
-    const now = Date.now();
-    const bucket = publicRateBuckets.get(ip);
-    if (!bucket || now > bucket.resetAt) {
-      publicRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
-    } else if (bucket.count >= 6) {
-      res.status(429).json({
-        error: 'Muitos testes em sequência. Aguarde 1 minuto e tente novamente.',
-      });
-      return;
-    } else {
-      bucket.count += 1;
-    }
-
-    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-    if (!rawUrl || !/(mercadolivre\.com|mercadolibre\.com|meli\.la)/i.test(rawUrl)) {
-      res.status(400).json({
-        error: 'Cole um link válido de produto do Mercado Livre.',
-      });
-      return;
-    }
-
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    let closed = false;
-    req.on('close', () => {
-      closed = true;
-    });
-
-    const sendSse = (event: string, data: unknown) => {
-      if (closed) return;
-      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    };
-
-    try {
-      sendSse('stage', { message: 'Gerando seu link oficial e carregando cupons...' });
-      const recentCoupons = deps.offersRepo.listRecentMlCoupons(72, 10);
-      const extraRaw =
-        typeof req.query.extra === 'string' ? req.query.extra.split(',') : [];
-      const couponCodes = [
-        ...recentCoupons.map((c) => c.code),
-        ...extraRaw.map((c) => c.trim()).filter(Boolean),
-      ];
-
-      let productUrlForTest = rawUrl;
-      try {
-        const resolved = await resolveAndSanitizeMlUrl(rawUrl);
-        if (resolved?.canonicalUrl) {
-          productUrlForTest = resolved.canonicalUrl;
-        }
-      } catch {
-        // segue com rawUrl se não conseguir resolver via HTTP
-      }
-
-      try {
-        const converted = await deps.processor.testConversion(rawUrl);
-        sendSse('product', {
-          title: converted.parsed.title || 'Produto do Mercado Livre',
-          price: converted.parsed.currentPrice ?? null,
-          originalPrice: converted.parsed.originalPrice ?? null,
-          affiliateUrl: converted.affiliateUrl,
-        });
-      } catch {
-        sendSse('product', {
-          title: 'Produto do Mercado Livre',
-          price: null,
-          originalPrice: null,
-          affiliateUrl: rawUrl,
-        });
-      }
-
-      await couponTester.runTest(productUrlForTest, couponCodes, (ev) => {
-        sendSse(ev.type, ev);
-      });
-    } catch (err) {
-      sendSse('error', {
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Falha ao testar cupons automaticamente.',
-      });
-    } finally {
-      if (!closed) {
-        res.end();
-      }
-    }
+    const coupons = deps.offersRepo.listRecentMlCoupons(72, 25);
+    res.json({ ok: true, coupons });
   });
 
   router.post('/public/ml-coupons', async (req, res) => {
@@ -611,7 +581,7 @@ export function buildApiRouter(deps: WebRouteDeps): Router {
       return;
     }
 
-    const coupons = deps.offersRepo.listRecentMlCoupons(72, 12);
+    const coupons = deps.offersRepo.listRecentMlCoupons(72, 25);
 
     try {
       const converted = await deps.processor.testConversion(rawUrl);

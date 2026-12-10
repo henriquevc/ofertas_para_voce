@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "Ofertas pra você — Testador de Cupons Mercado Livre",
+  "short_name": "Ofertas pra você",
+  "version": "1.0.0",
+  "description": "Testa automaticamente todos os cupons ativos do grupo Ofertas pra você no seu carrinho do Mercado Livre e aplica o maior desconto.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://www.mercadolivre.com.br/*",
+    "https://mercadolivre.com.br/*",
+    "http://localhost:3333/*",
+    "http://127.0.0.1:3333/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Ofertas pra você — Cupons Mercado Livre",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.mercadolivre.com.br/gz/cart*",
+        "https://www.mercadolivre.com.br/gz/checkout*",
+        "https://www.mercadolivre.com.br/checkout*"
+      ],
+      "js": ["config.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

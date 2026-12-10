@@ -1,3 +1,8 @@
+export interface CouponEntry {
+  code: string;
+  discount?: string | null;
+}
+
 export interface ParsedOffer {
   headline?: string | null;
   title: string | null;
@@ -5,6 +10,7 @@ export interface ParsedOffer {
   currentPrice: number | null;
   installments: string | null;
   coupon: string | null;
+  coupons?: CouponEntry[];
   notes: string | null;
   isCouponAnnouncement?: boolean;
   couponDiscount?: string | null;
@@ -351,6 +357,126 @@ function extractNotes(text: string): string | null {
   return badges.length > 0 ? badges.join(' • ') : null;
 }
 
+function isCouponDiscountLine(line: string): boolean {
+  return (
+    /(?:\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*(?:OFF|de\s+desconto)|R\$\s*[\d.,]+\s*\/\s*(?:R\$\s*)?[\d.,]+)/i.test(
+      line,
+    ) ||
+    /(?:em\s+compras?\s+)?(?:acima\s+de|a\s+partir\s+de|m[ií]n(?:imo)?\.?(?:\s+de)?)\s*R\$\s*[\d.,]+/i.test(
+      line,
+    ) ||
+    /(?:lim(?:ite)?\.?|teto|m[aá]x(?:imo)?\.?|limitad[oa])(?:\s+(?:de|em|a))?\s*(?:desconto\s+(?:de\s+)?)?R\$\s*[\d.,]+/i.test(
+      line,
+    )
+  );
+}
+
+/**
+ * Extrai todos os cupons (código + regra de desconto associada) de uma mensagem
+ * que contém um ou múltiplos cupons (ex: listas de cupons novos do Mercado Livre).
+ */
+function extractCouponEntries(rawText: string): CouponEntry[] {
+  const lines = rawText.split(/\r?\n/);
+  const entries: CouponEntry[] = [];
+  const seen = new Set<string>();
+  let pendingDiscountParts: string[] = [];
+
+  const pushEntry = (code: string, discount: string | null) => {
+    const upper = code.toUpperCase();
+    if (seen.has(upper)) return;
+    seen.add(upper);
+    entries.push({
+      code: upper,
+      discount: discount?.trim() || null,
+    });
+  };
+
+  for (const rawLine of lines) {
+    const withoutUrls = rawLine.replace(URL_REGEX, '').trim();
+    if (!withoutUrls) {
+      // Linha em branco separa blocos; só limpa se já tivermos um cupom antes
+      continue;
+    }
+
+    const cleanLine = stripFormattingEdges(withoutUrls);
+    if (!cleanLine) continue;
+
+    // Caso 1: Formato abreviado "ZOQMELI - R$20/159" ou "MELI10 - 10% OFF acima de R$ 100"
+    const shortMatch = cleanLine.match(
+      /^([A-Z0-9][A-Z0-9_-]{3,20})\s*[-–:]\s*((?:R\$\s*[\d.,]+\s*\/\s*(?:R\$\s*)?[\d.,]+|\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF).*)$/i,
+    );
+    if (
+      shortMatch?.[1] &&
+      shortMatch[2] &&
+      isValidCouponCode(shortMatch[1], true)
+    ) {
+      pushEntry(shortMatch[1], shortMatch[2].replace(/\s+/g, ' ').trim());
+      pendingDiscountParts = [];
+      continue;
+    }
+
+    // Caso 2: Linha com rótulo explícito "Cupom: CODIGO" / "Código: CODIGO"
+    const explicitMatch = withoutUrls.match(
+      /(?:cupom|c[oó]digo(?:\s+promocional)?|use\s+o\s+(?:cupom|c[oó]digo)|aplique\s+o\s+cupom)\s*([:\-–]?)\s*[`*_"]*\s*([A-Za-z0-9][A-Za-z0-9_-]{2,23})\s*[`*_"]*(?=\s|$|[.,!?)])/i,
+    );
+    if (explicitMatch?.[2]) {
+      const separator = explicitMatch[1] || '';
+      const candidate = explicitMatch[2];
+      if (isValidCouponCode(candidate, separator.length > 0)) {
+        // Verifica se a própria linha também traz a descrição do desconto antes/depois do cupom
+        const lineWithoutCoupon = stripFormattingEdges(
+          withoutUrls.replace(explicitMatch[0], '').replace(/[-–:|•]+$/g, ''),
+        );
+        const inlineDiscount = isCouponDiscountLine(lineWithoutCoupon)
+          ? lineWithoutCoupon
+          : null;
+        const discount =
+          inlineDiscount ||
+          (pendingDiscountParts.length > 0
+            ? pendingDiscountParts.join(' ').replace(/\s+/g, ' ').trim()
+            : null);
+        pushEntry(candidate, discount);
+        pendingDiscountParts = [];
+        continue;
+      }
+    }
+
+    // Caso 3: Emoji de cupom seguido diretamente do código (ex: 🎟️ MELI10)
+    const emojiMatch = withoutUrls.match(
+      /[🎟️🎫🏷️]\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,21})[`*_"]*(?=\s|$|[.,!?)])/u,
+    );
+    if (
+      emojiMatch?.[1] &&
+      !/^(OFF|PIX|TOP|VIP|CUPOM|NOVO)$/i.test(emojiMatch[1])
+    ) {
+      const discount =
+        pendingDiscountParts.length > 0
+          ? pendingDiscountParts.join(' ').replace(/\s+/g, ' ').trim()
+          : null;
+      pushEntry(emojiMatch[1], discount);
+      pendingDiscountParts = [];
+      continue;
+    }
+
+    // Caso 4: Linha de descrição de desconto/regra que precede o código do cupom
+    if (isCouponDiscountLine(cleanLine)) {
+      pendingDiscountParts.push(cleanLine);
+      continue;
+    }
+
+    // Continuação de linha quebrada (ex: "Limite de\nR$ 150")
+    if (pendingDiscountParts.length > 0 && /^R\$\s*[\d.,]+$/i.test(cleanLine)) {
+      pendingDiscountParts.push(cleanLine);
+      continue;
+    }
+
+    // Outra linha qualquer (cabeçalho/nota) reinicia o buffer de desconto pendente
+    pendingDiscountParts = [];
+  }
+
+  return entries;
+}
+
 function extractCouponDiscountSummary(rawText: string): string | null {
   const cleanText = rawText.replace(/[*_~`]/g, '');
 
@@ -629,18 +755,26 @@ export function parseOfferMessage(
   const isCouponAnnouncement = detectCouponAnnouncement(cleanedInput, prices, coupon);
 
   if (isCouponAnnouncement) {
+    const couponEntries = extractCouponEntries(cleanedInput);
     const couponDiscount = extractCouponDiscountSummary(cleanedInput);
     const usageNotes = extractCouponUsageNotes(cleanedInput);
     const extraBadges = extractNotes(cleanedInput);
     const notes = [usageNotes, extraBadges].filter(Boolean).join('\n') || null;
 
+    const primaryCoupon = couponEntries[0]?.code ?? coupon;
+    const isMultiCoupon = couponEntries.length > 1;
+
     const defaultCouponTitle = isShopeeContext
-      ? coupon
-        ? `Cupom Shopee: ${coupon}`
-        : 'Cupom Novo na Shopee'
-      : coupon
-        ? `Cupom Mercado Livre: ${coupon}`
-        : 'Cupom Novo no Mercado Livre';
+      ? isMultiCoupon
+        ? `Cupons Shopee (${couponEntries.length})`
+        : primaryCoupon
+          ? `Cupom Shopee: ${primaryCoupon}`
+          : 'Cupom Novo na Shopee'
+      : isMultiCoupon
+        ? `Cupons Mercado Livre (${couponEntries.length})`
+        : primaryCoupon
+          ? `Cupom Mercado Livre: ${primaryCoupon}`
+          : 'Cupom Novo no Mercado Livre';
 
     return {
       headline: null,
@@ -648,7 +782,8 @@ export function parseOfferMessage(
       originalPrice: null,
       currentPrice: null,
       installments: null,
-      coupon,
+      coupon: primaryCoupon,
+      coupons: couponEntries.length > 0 ? couponEntries : undefined,
       notes,
       isCouponAnnouncement: true,
       couponDiscount,

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Testador de Cupons Mercado Livre — Ofertas pra você</title>
+  <title>Cupons Mercado Livre — Ofertas pra você</title>
   <meta
     name="description"
-    content="Cole o link do seu produto do Mercado Livre, gere o link oficial e teste cupons ativos na hora. Grátis pelo Ofertas pra você."
+    content="Cole o link do seu produto do Mercado Livre, libere o link oficial atualizado e copie os cupons ativos do dia com 1 clique — ou use nossa Extensão Grátis para Chrome."
   />
   <meta name="theme-color" content="#100622" />
   <link
@@ -76,9 +76,9 @@
           <span>Ferramenta Gratuita • Cupons Ativos do Mercado Livre</span>
         </div>
 
-        <h1>Cole o link do Mercado Livre e teste os cupons disponíveis agora</h1>
+        <h1>Cole o link do Mercado Livre e pegue os cupons ativos do dia</h1>
         <p class="hero-lead">
-          Vai comprar algo no Mercado Livre? Cole o link do produto abaixo para liberar o link oficial atualizado e testar os cupons ativos do dia com 1 clique.
+          Vai comprar no Mercado Livre? Cole o link do produto abaixo (curto ou completo) para gerar o link oficial e copiar os cupons ativos capturados em tempo real com 1 clique.
         </p>
 
         <form id="coupon-form" class="coupon-form" novalidate>
@@ -87,66 +87,84 @@
             id="ml-url-input"
             type="url"
             class="coupon-input"
-            placeholder="https://www.mercadolivre.com.br/..."
+            placeholder="https://www.mercadolivre.com.br/... ou https://meli.la/..."
             autocomplete="off"
             required
           />
           <button type="submit" id="coupon-submit" class="btn btn-accent btn-lg">
-            <span>Testar Cupons Agora</span>
+            <span>Buscar Cupons</span>
           </button>
         </form>
 
         <p id="coupon-feedback" class="coupon-feedback" role="status" aria-live="polite"></p>
 
-        <!-- Barra de Progresso ao Vivo (igual à extensão) -->
-        <section id="coupon-live-box" class="coupon-live-box" hidden>
-          <div class="live-head">
-            <strong id="live-status-text">Iniciando teste automático...</strong>
-            <span id="live-counter" class="coupons-count">0/0</span>
+        <!-- Resultado do produto convertido (aparece após colar um link) -->
+        <div id="result-product-card" class="result-product-card" hidden>
+          <div>
+            <span class="store-badge badge-ml">Link Oficial Pronto</span>
+            <h2 id="result-title">Produto do Mercado Livre</h2>
+            <p id="result-price" class="result-price"></p>
           </div>
-          <div class="live-progress-track" aria-hidden="true">
-            <div id="live-progress-bar" class="live-progress-bar"></div>
+          <a
+            id="result-product-link"
+            href="#"
+            class="btn btn-whatsapp"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>Abrir Produto no ML</span>
+          </a>
+        </div>
+
+        <!-- Lista de cupons ativos (já carregada ao abrir a página) -->
+        <section class="coupons-box" aria-label="Cupons ativos do Mercado Livre">
+          <div class="coupons-box-head">
+            <h3>Cupons ativos para aplicar no pagamento</h3>
+            <span id="coupons-count" class="coupons-count">Carregando...</span>
           </div>
-          <ul id="live-log" class="live-log"></ul>
+          <p class="coupons-hint">
+            Toque em <strong>Copiar e Abrir no ML</strong> para copiar o código e aplicar direto no seu carrinho do Mercado Livre.
+          </p>
+          <div id="coupons-list" class="coupons-grid"></div>
         </section>
 
-        <!-- Resultado da busca -->
-        <section id="coupon-result" class="coupon-result" hidden>
-          <div class="result-product-card">
-            <div>
-              <span class="store-badge badge-ml">Link Oficial Pronto</span>
-              <h2 id="result-title">Produto do Mercado Livre</h2>
-              <p id="result-price" class="result-price"></p>
-            </div>
-            <a
-              id="result-product-link"
-              href="#"
-              class="btn btn-whatsapp"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span>Abrir Produto no Mercado Livre</span>
-            </a>
-          </div>
-
-          <div class="coupons-box">
-            <div class="coupons-box-head">
-              <h3>Cupons ativos para testar no carrinho</h3>
-              <span id="coupons-count" class="coupons-count"></span>
-            </div>
-            <p class="coupons-hint">
-              Toque em <strong>Copiar e Abrir</strong> para copiar o código e ir direto ao anúncio aplicar o cupom no pagamento.
+        <!-- Banner da Extensão de Chrome (Testador Automático no Carrinho) -->
+        <section id="instalar-extensao" class="ext-promo-box">
+          <div class="ext-promo-copy">
+            <span class="ext-badge">Extensão Grátis para Google Chrome</span>
+            <h2>Quer testar todos os cupons automaticamente no carrinho?</h2>
+            <p>
+              Nossa extensão oficial do <strong data-group-name>Ofertas pra você</strong> roda direto no seu carrinho do Mercado Livre, testa todos os cupons ativos um por um com 1 clique e aplica o maior desconto na hora — direto na sua conta, sem bloqueios.
             </p>
-            <div id="coupons-list" class="coupons-grid"></div>
+            <ul class="ext-bullets">
+              <li>Testa automaticamente todos os cupons do dia no seu carrinho</li>
+              <li>Mostra quanto cada cupom economizou em reais na sua conta real</li>
+              <li>100% gratuita, leve e conectada em tempo real aos nossos cupons</li>
+            </ul>
+          </div>
+          <div class="ext-promo-actions">
+            <a
+              id="ext-download-btn"
+              href="#instalar-extensao"
+              class="btn btn-accent btn-lg"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
+                <circle cx="12" cy="12" r="3.5" fill="currentColor" />
+                <path d="M12 8.5H20.2M8.9 13.7L4.8 6.6M15 13.7L10.9 20.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              <span>Baixar Extensão para Chrome</span>
+            </a>
+            <span class="ext-note">Compatível com Google Chrome, Edge e Brave no computador.</span>
           </div>
         </section>
 
         <!-- Convite para o grupo logo abaixo -->
         <div class="coupon-group-cta">
           <div>
-            <h2>Quer receber esses cupons antes de expirar?</h2>
+            <h2>Quer receber cupons relâmpago no WhatsApp antes de esgotar?</h2>
             <p>
-              Os melhores cupons do Mercado Livre acabam em minutos. Entre grátis no grupo <strong data-group-name>Ofertas pra você</strong> no WhatsApp.
+              Os melhores cupons do Mercado Livre e da Shopee duram poucos minutos. Entre grátis no grupo <strong data-group-name>Ofertas pra você</strong>.
             </p>
           </div>
           <a

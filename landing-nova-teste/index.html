@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ofertas pra você — Grupo Gratuito de Promoções do Mercado Livre e Shopee</title>
+  <meta
+    name="description"
+    content="Entre grátis no grupo Ofertas pra você no WhatsApp e receba achados reais, cupons relâmpago do Mercado Livre e Shopee, além de alertas da busca personalizada."
+  />
+  <meta name="theme-color" content="#0D051A" />
+
+  <!-- Favicon SVG oficial da marca (roxo + laranja + raio) -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FF6B00'/%3E%3Cstop offset='52%25' stop-color='%232B0E54'/%3E%3Cstop offset='100%25' stop-color='%23100622'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)'/%3E%3Cpath d='M21 24h22l3 24H18l3-24z' fill='%23FF7A00' stroke='%23FFF' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cpath d='M26 24v-4a6 6 0 0 1 12 0v4' fill='none' stroke='%23FFF' stroke-width='2.5' stroke-linecap='round'/%3E%3Cpath d='M43 13l-5 9h5l-4 9 10-12h-5l4-6z' fill='%23FFE066'/%3E%3C/svg%3E"
+  />
+
+  <!-- Tipografia Expressiva + UI + Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="../config.js"></script>
+</head>
+<body>
+  <!-- Barra de progresso de leitura -->
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- Iluminação atmosférica controlada da marca -->
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="ambient-orb ambient-orb--amber"></div>
+    <div class="ambient-orb ambient-orb--violet"></div>
+    <div class="ambient-grid"></div>
+  </div>
+
+  <!-- Header Glass Flutuante -->
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a href="#topo" class="brand" aria-label="Ofertas pra você — Início">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="38" height="38" fill="none">
+            <defs>
+              <linearGradient id="logoGrad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF6B00" />
+                <stop offset="48%" stop-color="#4A1478" />
+                <stop offset="100%" stop-color="#190836" />
+              </linearGradient>
+              <linearGradient id="bagGrad" x1="12" y1="14" x2="34" y2="38" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF9B1A" />
+                <stop offset="55%" stop-color="#FF5E00" />
+                <stop offset="100%" stop-color="#301060" />
+              </linearGradient>
+            </defs>
+            <rect width="48" height="48" rx="13" fill="url(#logoGrad)" />
+            <path d="M18.5 18V15.5C18.5 12.74 20.74 10.5 23.5 10.5C26.26 10.5 28.5 12.74 28.5 15.5V18" stroke="#FFE7B3" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M14 18H33L35.2 37.5H11.8L14 18Z" fill="url(#bagGrad)" stroke="#FFD699" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="20.2" cy="24.2" r="2" fill="#FFF" />
+            <circle cx="27.2" cy="31.2" r="2" fill="#FFF" />
+            <path d="M27.6 23.6L19.8 31.8" stroke="#FFF" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M35.5 9.5L31.2 16.5H35.2L32.2 23L40 14.5H35.8L38.2 9.5H35.5Z" fill="#FFE066" />
+          </svg>
+        </span>
+        <span class="brand-text" data-group-name>Ofertas pra você</span>
+      </a>
+
+      <nav class="header-nav" aria-label="Seções">
+        <a href="#achados" class="nav-link">Achados do dia</a>
+        <a href="#busca-personalizada" class="nav-link">Busca Personalizada</a>
+        <a href="#como-funciona" class="nav-link">Como funciona</a>
+        <a href="../cupons.html" class="nav-link nav-link--pill">Testar Cupom ML</a>
+      </nav>
+
+      <div class="header-actions">
+        <a
+          href="#"
+          class="btn btn-whatsapp btn-sm"
+          data-cta="header"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <svg class="icon-wa" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <path fill="currentColor" d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.86 11.86 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.86 9.86 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z"/>
+          </svg>
+          <span>Entrar no Grupo</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="topo">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy" data-reveal>
+          <div class="status-pill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>Grupo 100% Gratuito</span>
+            <span class="pill-sep" aria-hidden="true">·</span>
+            <span class="pill-stores">Mercado Livre &amp; Shopee</span>
+          </div>
+
+          <h1>
+            As melhores promoções e cupons chegam no seu WhatsApp <span class="text-accent">antes de acabar.</span>
+          </h1>
+
+          <p class="hero-lead">
+            No grupo <strong data-group-name>Ofertas pra você</strong>, monitoramos ofertas reais do
+            <strong>Mercado Livre</strong> e da <strong>Shopee</strong> o dia todo e enviamos só o que realmente baixou de preço — com links oficiais e zero spam.
+          </p>
+
+          <div class="hero-actions">
+            <a
+              href="#"
+              class="btn btn-whatsapp btn-lg"
+              data-cta="hero"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <svg class="icon-wa" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                <path fill="currentColor" d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.86 11.86 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.86 9.86 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z"/>
+              </svg>
+              <span>Entrar no Grupo Grátis</span>
+            </a>
+
+            <a href="#achados" class="btn btn-secondary btn-lg">
+              <span>Ver achados recentes</span>
+            </a>
+          </div>
+
+          <ul class="hero-guarantees">
+            <li>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+                <path d="M4 10.5L8 14.5L16 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Grátis para sempre</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+                <path d="M4 10.5L8 14.5L16 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Só admins enviam (zero bagunça)</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+                <path d="M4 10.5L8 14.5L16 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Saia quando quiser</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Mockup Realista do WhatsApp com profundidade e micro-interação -->
+        <div class="hero-visual" data-reveal aria-label="Exemplo de mensagens recebidas no grupo Ofertas pra você">
+          <div class="phone-stage">
+            <div class="phone-frame" data-tilt>
+              <div class="phone-notch" aria-hidden="true"></div>
+
+              <div class="wa-header">
+                <div class="wa-avatar" aria-hidden="true">
+                  <svg viewBox="0 0 48 48" width="38" height="38" fill="none">
+                    <rect width="48" height="48" rx="24" fill="url(#logoGrad)" />
+                    <path d="M18.5 18V15.5C18.5 12.74 20.74 10.5 23.5 10.5C26.26 10.5 28.5 12.74 28.5 15.5V18" stroke="#FFE7B3" stroke-width="2.2" stroke-linecap="round" />
+                    <path d="M14 18H33L35.2 37.5H11.8L14 18Z" fill="url(#bagGrad)" stroke="#FFD699" stroke-width="1.5" stroke-linejoin="round" />
+                    <circle cx="20.2" cy="24.2" r="2" fill="#FFF" />
+                    <circle cx="27.2" cy="31.2" r="2" fill="#FFF" />
+                    <path d="M27.6 23.6L19.8 31.8" stroke="#FFF" stroke-width="2.4" stroke-linecap="round" />
+                    <path d="M35.5 9.5L31.2 16.5H35.2L32.2 23L40 14.5H35.8L38.2 9.5H35.5Z" fill="#FFE066" />
+                  </svg>
+                </div>
+                <div class="wa-header-info">
+                  <strong data-group-name>Ofertas pra você</strong>
+                  <span data-member-label>Grupo ativo • Vagas abertas</span>
+                </div>
+                <span class="wa-live-tag">
+                  <span class="wa-live-dot" aria-hidden="true"></span>
+                  AO VIVO
+                </span>
+              </div>
+
+              <div class="wa-chat">
+                <div class="wa-date-chip">HOJE</div>
+
+                <!-- Mensagem 1: Mercado Livre -->
+                <article class="wa-bubble wa-bubble--1">
+                  <div class="wa-bubble-head">
+                    <span class="wa-bubble-store store-ml">Mercado Livre</span>
+                    <span class="wa-off-tag">-44% OFF</span>
+                  </div>
+                  <p class="wa-bubble-title">Fritadeira Air Fryer 4L Digital Inox</p>
+                  <div class="wa-price-row">
+                    <span class="wa-old-price">De R$ 499,90</span>
+                    <strong class="wa-new-price">Por R$ 279,00</strong>
+                  </div>
+                  <div class="wa-coupon-line">
+                    <div class="wa-coupon-left">
+                      <span>Cupom:</span>
+                      <code>QUERO10</code>
+                    </div>
+                    <button type="button" class="wa-copy-btn" data-copy="QUERO10">Copiar</button>
+                  </div>
+                  <div class="wa-footer-row">
+                    <span class="wa-link-preview">mercadolivre.com/sec/2xK9pQ...</span>
+                    <time class="wa-time">13:42</time>
+                  </div>
+                </article>
+
+                <!-- Mensagem 2: Shopee -->
+                <article class="wa-bubble wa-bubble--2">
+                  <div class="wa-bubble-head">
+                    <span class="wa-bubble-store store-shopee">Shopee</span>
+                    <span class="wa-off-tag wa-off-tag--shopee">Cupom Relâmpago</span>
+                  </div>
+                  <p class="wa-bubble-title">Fone Bluetooth TWS com Cancelamento de Ruído</p>
+                  <div class="wa-price-row">
+                    <span class="wa-old-price">De R$ 189,00</span>
+                    <strong class="wa-new-price">Por R$ 89,90</strong>
+                  </div>
+                  <div class="wa-footer-row">
+                    <span class="wa-link-preview">s.shopee.com.br/8fLmN3...</span>
+                    <time class="wa-time">13:47</time>
+                  </div>
+                </article>
+
+                <!-- Notificação de Busca Personalizada -->
+                <div class="wa-alert-toast wa-bubble--3">
+                  <span class="wa-alert-icon" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="16" height="16" fill="none">
+                      <path d="M11.5 2L4.5 11H10L8.5 18L15.5 9H10L11.5 2Z" fill="currentColor" />
+                    </svg>
+                  </span>
+                  <div>
+                    <strong>Alerta da Busca Personalizada</strong>
+                    <p>"Air Fryer até R$ 300" encontrada agora.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Faixa de Confiança -->
+    <section class="trust-strip" aria-label="Garantias do grupo">
+      <div class="container trust-grid">
+        <div class="trust-item" data-reveal>
+          <span class="trust-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 3L4 7V12C4 16.97 7.42 21.54 12 22.8C16.58 21.54 20 16.97 20 12V7L12 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="M9 12.2L11.1 14.3L15.5 9.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <div>
+            <strong>Links 100% Oficiais</strong>
+            <span>Você compra direto no app do Mercado Livre ou Shopee.</span>
+          </div>
+        </div>
+
+        <div class="trust-item" data-reveal>
+          <span class="trust-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M13 2L4 14H12L11 22L20 10H12L13 2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <div>
+            <strong>Velocidade Real</strong>
+            <span>Cupons relâmpago chegam na hora, antes do estoque zerar.</span>
+          </div>
+        </div>
+
+        <div class="trust-item" data-reveal>
+          <span class="trust-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M18 8A6 6 0 0 0 6 8C6 15 3 17 3 17H21C21 17 18 15 18 8Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M13.73 21A2 2 0 0 1 10.27 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </span>
+          <div>
+            <strong>Zero Conversa Paralela</strong>
+            <span>Grupo fechado para envios: só ofertas filtradas, sem spam.</span>
+          </div>
+        </div>
+
+        <div class="trust-item" data-reveal>
+          <span class="trust-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8" />
+              <path d="M20 20L16.2 16.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </span>
+          <div>
+            <strong>Busca Personalizada</strong>
+            <span>Peça um produto específico e receba aviso quando cair o preço.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vitrine de Exemplos de Achados com Filtro Interativo -->
+    <section id="achados" class="section showcase-section">
+      <div class="container">
+        <div class="section-head section-head--row" data-reveal>
+          <div>
+            <span class="eyebrow">Curadoria diária</span>
+            <h2>Veja o tipo de achado que cai no grupo todo dia</h2>
+            <p>
+              Exemplos ilustrativos de categorias e descontos monitorados automaticamente no Mercado Livre e na Shopee.
+            </p>
+          </div>
+
+          <div class="store-filter" role="tablist" aria-label="Filtrar por loja">
+            <button type="button" class="filter-btn is-active" data-filter="all" role="tab" aria-selected="true">Todas</button>
+            <button type="button" class="filter-btn" data-filter="ml" role="tab" aria-selected="false">Mercado Livre</button>
+            <button type="button" class="filter-btn" data-filter="shopee" role="tab" aria-selected="false">Shopee</button>
+          </div>
+        </div>
+
+        <div class="deals-grid" id="deals-grid">
+          <article class="deal-card spotlight-card" data-store="ml" data-reveal>
+            <div class="deal-top">
+              <span class="store-badge badge-ml">Mercado Livre</span>
+              <span class="discount-badge">-46% OFF</span>
+            </div>
+            <h3>Smart TV 43" Full HD com Comando de Voz</h3>
+            <p class="deal-meta">Frete grátis • Parcelamento sem juros</p>
+            <div class="deal-pricing">
+              <div>
+                <span class="old-price">R$ 2.199,00</span>
+                <strong class="new-price">R$ 1.189,00</strong>
+              </div>
+              <span class="savings-pill">Economia de R$ 1.010</span>
+            </div>
+          </article>
+
+          <article class="deal-card spotlight-card" data-store="shopee" data-reveal>
+            <div class="deal-top">
+              <span class="store-badge badge-shopee">Shopee</span>
+              <span class="discount-badge">-52% OFF</span>
+            </div>
+            <h3>Kit 3 Camisetas Básicas Algodão Premium</h3>
+            <p class="deal-meta">Cupom de loja + frete grátis no app</p>
+            <div class="deal-pricing">
+              <div>
+                <span class="old-price">R$ 149,90</span>
+                <strong class="new-price">R$ 71,90</strong>
+              </div>
+              <span class="savings-pill">Economia de R$ 78</span>
+            </div>
+          </article>
+
+          <article class="deal-card spotlight-card" data-store="ml" data-reveal>
+            <div class="deal-top">
+              <span class="store-badge badge-ml">Mercado Livre</span>
+              <span class="discount-badge">-38% OFF</span>
+            </div>
+            <h3>Cafeteira Expresso Automática 15 Bar</h3>
+            <p class="deal-meta">Menor preço dos últimos 30 dias</p>
+            <div class="deal-pricing">
+              <div>
+                <span class="old-price">R$ 699,00</span>
+                <strong class="new-price">R$ 433,00</strong>
+              </div>
+              <span class="savings-pill">Economia de R$ 266</span>
+            </div>
+          </article>
+
+          <article class="deal-card spotlight-card" data-store="shopee" data-reveal>
+            <div class="deal-top">
+              <span class="store-badge badge-shopee">Shopee</span>
+              <span class="discount-badge">-41% OFF</span>
+            </div>
+            <h3>Carregador Turbo 65W GaN 3 Portas USB-C</h3>
+            <p class="deal-meta">Cupom relâmpago liberado no grupo</p>
+            <div class="deal-pricing">
+              <div>
+                <span class="old-price">R$ 159,00</span>
+                <strong class="new-price">R$ 93,80</strong>
+              </div>
+              <span class="savings-pill">Economia de R$ 65</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="section-cta" data-reveal>
+          <a
+            href="#"
+            class="btn btn-whatsapp btn-lg"
+            data-cta="showcase"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <svg class="icon-wa" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path fill="currentColor" d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.86 11.86 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.86 9.86 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z"/>
+            </svg>
+            <span>Quero receber essas ofertas no WhatsApp</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Diferencial Exclusivo: Busca Personalizada Interativa -->
+    <section id="busca-personalizada" class="section feature-highlight">
+      <div class="container feature-grid">
+        <div class="feature-copy" data-reveal>
+          <span class="eyebrow">Diferencial exclusivo</span>
+          <h2>Procurando algo específico? Nosso sistema caça pra você.</h2>
+          <p>
+            Além das ofertas diárias no grupo, quem está no <strong data-group-name>Ofertas pra você</strong> pode ativar a
+            <strong>Busca Personalizada</strong>. Basta informar o produto e o valor desejado que nós avisamos assim que aparecer uma promoção compatível.
+          </p>
+
+          <ul class="feature-list">
+            <li>
+              <span class="feature-bullet" aria-hidden="true"></span>
+              <span>Defina o produto que você quer comprar (ex: celular, tênis, air fryer, monitor).</span>
+            </li>
+            <li>
+              <span class="feature-bullet" aria-hidden="true"></span>
+              <span>O sistema cruza cada nova oferta monitorada com o seu pedido automaticamente.</span>
+            </li>
+            <li>
+              <span class="feature-bullet" aria-hidden="true"></span>
+              <span>Quando o preço bater com o que você procura, você recebe o alerta direto no WhatsApp.</span>
+            </li>
+          </ul>
+
+          <a
+            href="#"
+            class="btn btn-accent btn-lg"
+            data-cta="custom_search"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <span>Entrar no grupo e testar grátis</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="m12 5 7 7-7 7" />
+            </svg>
+          </a>
+        </div>
+
+        <div class="search-demo-wrap" data-reveal>
+          <div class="demo-presets" aria-label="Simular alertas">
+            <button type="button" class="preset-chip is-active" data-preset="monitor">Monitor 144Hz</button>
+            <button type="button" class="preset-chip" data-preset="airfryer">Air Fryer 5L</button>
+            <button type="button" class="preset-chip" data-preset="tenis">Tênis Corrida</button>
+          </div>
+
+          <div class="search-demo spotlight-card" aria-label="Simulação da Busca Personalizada">
+            <div class="search-demo-head">
+              <span class="search-demo-dot"></span>
+              <span>Busca Personalizada Ativa</span>
+              <span class="demo-latency">Monitorando 24/7</span>
+            </div>
+            <div class="search-demo-body">
+              <div class="demo-msg demo-user">
+                <span class="demo-label">Você pediu:</span>
+                <p id="demo-user-text">"Quero aviso de Monitor 24 polegadas 144Hz até R$ 650"</p>
+              </div>
+              <div class="demo-msg demo-bot">
+                <span class="demo-label">Oferta encontrada pelo sistema:</span>
+                <p id="demo-bot-text"><strong>Monitor Gamer 24" IPS 144Hz</strong> caiu para <strong>R$ 589,00</strong> no Mercado Livre!</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Como Funciona -->
+    <section id="como-funciona" class="section steps-section">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="eyebrow">Simples e rápido</span>
+          <h2>Como começar a economizar em menos de 10 segundos</h2>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-item spotlight-card" data-reveal>
+            <div class="step-icon" aria-hidden="true">01</div>
+            <h3>Entre no grupo grátis</h3>
+            <p>Clique no botão verde desta página para abrir o convite oficial do grupo no seu WhatsApp.</p>
+          </li>
+
+          <li class="step-item spotlight-card" data-reveal>
+            <div class="step-icon" aria-hidden="true">02</div>
+            <h3>Acompanhe os achados</h3>
+            <p>Receba alertas selecionados com preço anterior, preço promocional e cupom pronto para copiar.</p>
+          </li>
+
+          <li class="step-item spotlight-card" data-reveal>
+            <div class="step-icon" aria-hidden="true">03</div>
+            <h3>Compre no app oficial</h3>
+            <p>Toque no link oficial e finalize sua compra com total segurança direto no Mercado Livre ou Shopee.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section faq-section">
+      <div class="container faq-wrap">
+        <div class="faq-intro" data-reveal>
+          <span class="eyebrow">Transparência</span>
+          <h2>Dúvidas frequentes</h2>
+          <p>Tudo o que você precisa saber antes de entrar no grupo.</p>
+        </div>
+
+        <div class="faq-list" data-faq data-reveal>
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="true">
+              <span>O grupo Ofertas pra você é realmente gratuito?</span>
+              <svg class="faq-chevron" viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
+                <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div class="faq-panel">
+              <p>Sim, 100% gratuito. Você não paga mensalidade nem taxa nenhuma para entrar ou receber as ofertas. Nosso trabalho é remunerado por comissão das próprias lojas quando você compra pelo link oficial, sem aumentar em nada o valor do produto.</p>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>Os links enviados são seguros?</span>
+              <svg class="faq-chevron" viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
+                <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div class="faq-panel" hidden>
+              <p>Totalmente. Todos os links redirecionam diretamente para o site ou aplicativo oficial do Mercado Livre ou da Shopee. O pagamento e a entrega são feitos 100% dentro das plataformas oficiais.</p>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>O grupo fica mandando muita mensagem ou spam?</span>
+              <svg class="faq-chevron" viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
+                <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div class="faq-panel" hidden>
+              <p>Não. Apenas os administradores podem enviar mensagens e nosso sistema bloqueia ofertas repetidas automaticamente. E se preferir, você ainda pode silenciar as notificações e conferir o grupo quando quiser comprar algo.</p>
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger" aria-expanded="false">
+              <span>Posso sair do grupo quando quiser?</span>
+              <svg class="faq-chevron" viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true">
+                <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div class="faq-panel" hidden>
+              <p>Claro! É um grupo comum de WhatsApp — você tem total liberdade para sair a qualquer momento com apenas um toque.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA Final -->
+    <section class="section final-cta-section">
+      <div class="container">
+        <div class="final-cta-box spotlight-card" data-reveal>
+          <span class="eyebrow">Acesso gratuito</span>
+          <h2>Pare de pagar mais caro pelo mesmo produto</h2>
+          <p>
+            Entre agora no <strong data-group-name>Ofertas pra você</strong> e receba os melhores descontos e cupons do dia direto no seu celular.
+          </p>
+          <a
+            href="#"
+            class="btn btn-whatsapp btn-lg"
+            data-cta="final_cta"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <svg class="icon-wa" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path fill="currentColor" d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.86 11.86 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.86 9.86 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z"/>
+            </svg>
+            <span>Entrar no Grupo Agora</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>© <span id="current-year"></span> <strong data-group-name>Ofertas pra você</strong>. Todos os direitos reservados.</p>
+      <p class="footer-disclaimer">
+        Os preços e disponibilidade das ofertas são definidos pelas lojas parceiras (Mercado Livre e Shopee) e podem sofrer alteração a qualquer momento.
+      </p>
+    </div>
+  </footer>
+
+  <!-- Barra Sticky Mobile -->
+  <div class="sticky-mobile-cta" id="sticky-mobile-cta" aria-hidden="true">
+    <a
+      href="#"
+      class="btn btn-whatsapp btn-block"
+      data-cta="sticky_mobile"
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      <svg class="icon-wa" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path fill="currentColor" d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.86 11.86 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42ZM12.07 21.8h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.86 9.86 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87Zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z"/>
+      </svg>
+      <span>Entrar no Grupo Grátis</span>
+    </a>
+  </div>
+
+  <script src="./script.js"></script>
+</body>
+</html>

@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppDatabase } from '../src/db/database.js';
+import { OffersRepository } from '../src/db/offersRepo.js';
 import { SettingsRepository } from '../src/db/settingsRepo.js';
-import { computeOfferScore } from '../src/pipeline/offerProcessor.js';
-import { DispatchQueue } from '../src/queue/dispatchQueue.js';
+import {
+  computeOfferScore,
+  evaluateOfferScore,
+  formatOfferScoreDetails,
+} from '../src/pipeline/offerProcessor.js';
+import {
+  DispatchQueue,
+  type DispatchScoreSnapshot,
+} from '../src/queue/dispatchQueue.js';
+import { attachLiveQueueScores } from '../src/web/routes.js';
 
 describe('DispatchQueue — Fila Inteligente, TTL e Boost', () => {
   let database: AppDatabase;
@@ -177,4 +186,148 @@ describe('DispatchQueue — Fila Inteligente, TTL e Boost', () => {
       'offer-low',
     ]);
   }, 10000);
+
+  it('dispara oferta manualmente da fila com dispatchNow mesmo pausada e retorna false se não existir', async () => {
+    settingsRepo.update({ isPaused: true, minDelayMs: 60_000, maxDelayMs: 60_000 });
+    const queue = new DispatchQueue(settingsRepo);
+    const executed: number[] = [];
+
+    queue.enqueue({
+      id: 'offer-20',
+      offerId: 20,
+      kind: 'group_offer',
+      description: 'Oferta 20',
+      execute: async () => {
+        executed.push(20);
+      },
+    });
+
+    queue.enqueue({
+      id: 'offer-21',
+      offerId: 21,
+      kind: 'group_offer',
+      description: 'Oferta 21',
+      execute: async () => {
+        executed.push(21);
+      },
+    });
+
+    const dispatched = await queue.dispatchNow(21);
+    expect(dispatched).toBe(true);
+    expect(executed).toEqual([21]);
+    expect(queue.getStatus().pending).toBe(1);
+
+    // Já foi enviada, segunda chamada deve retornar false
+    expect(await queue.dispatchNow(21)).toBe(false);
+    // ID inexistente retorna false
+    expect(await queue.dispatchNow(999)).toBe(false);
+  });
+
+  it('gera detalhamento de nota, persiste score no histórico e calcula nota ao vivo para ofertas na fila', async () => {
+    const offersRepo = new OffersRepository(database);
+    const now = Date.now();
+
+    const evalHot = evaluateOfferScore({
+      originalPrice: 200,
+      currentPrice: 100, // 50% -> +35
+      coupon: 'MELI15', // +15
+      notes: 'Frete grátis', // +5
+    });
+    expect(evalHot.score).toBe(55);
+    expect(formatOfferScoreDetails(evalHot.parts)).toBe(
+      'Desc 50% (+35) • Cupom (+15) • Benefícios (+5)',
+    );
+
+    const queuedId = offersRepo.insert({
+      dedupKey: 'mlb:MLB777',
+      mlbId: 'MLB777',
+      sourceGroupJid: 'g1@g.us',
+      originalUrl: 'https://mercadolivre.com/sec/777',
+      price: 100,
+      originalPrice: 200,
+      coupon: 'MELI15',
+      status: 'QUEUED',
+      score: evalHot.score,
+      scoreDetails: formatOfferScoreDetails(evalHot.parts),
+      createdAt: now,
+    });
+
+    const zeroId = offersRepo.insert({
+      dedupKey: 'mlb:MLB888',
+      mlbId: 'MLB888',
+      sourceGroupJid: 'g1@g.us',
+      originalUrl: 'https://mercadolivre.com/sec/888',
+      price: 50,
+      status: 'QUEUED',
+      score: 0,
+      scoreDetails: 'Base 0',
+      createdAt: now - 20 * 60_000,
+    });
+
+    let dispatchedSnapshot: DispatchScoreSnapshot | undefined;
+    let expiredSnapshot: DispatchScoreSnapshot | undefined;
+
+    queue.enqueue({
+      id: `offer-${queuedId}`,
+      offerId: queuedId,
+      kind: 'group_offer',
+      dedupKey: 'mlb:MLB777',
+      baseScore: evalHot.score,
+      enqueuedAt: now,
+      description: 'Oferta Quente',
+      execute: async (snapshot) => {
+        dispatchedSnapshot = snapshot;
+        offersRepo.updateStatus(queuedId, 'SENT', {
+          score: snapshot?.effectiveScore ?? evalHot.score,
+          scoreDetails: formatOfferScoreDetails(evalHot.parts, snapshot),
+        });
+      },
+    });
+
+    queue.enqueue({
+      id: `offer-${zeroId}`,
+      offerId: zeroId,
+      kind: 'group_offer',
+      dedupKey: 'mlb:MLB888',
+      baseScore: 0,
+      enqueuedAt: now - 20 * 60_000,
+      description: 'Oferta Expirada',
+      execute: async () => {},
+      onExpire: (_ageMs, snapshot) => {
+        expiredSnapshot = snapshot;
+        offersRepo.updateStatus(zeroId, 'EXPIRED', {
+          reason: 'Expirou',
+          score: snapshot?.effectiveScore ?? 0,
+          scoreDetails: formatOfferScoreDetails([], snapshot),
+        });
+      },
+    });
+
+    // Boost de 2º grupo na oferta quente -> +25 pts
+    queue.boostQueuedOffer('mlb:MLB777');
+
+    // Enquanto QUEUED, attachLiveQueueScores deve refletir base + boost + frescor
+    const liveOffers = attachLiveQueueScores(offersRepo.listRecent(10), queue);
+    const liveHot = liveOffers.find((o) => o.id === queuedId);
+    expect(liveHot?.score).toBe(55 + 25 + 15);
+    expect(liveHot?.score_details).toContain('+1 grupo (+25)');
+    expect(liveHot?.score_details).toContain('Frescor (+15)');
+
+    // Expirar a oferta antiga deve passar snapshot com score 0 e persistir 0 corretamente
+    queue.pruneExpiredJobs(now);
+    expect(expiredSnapshot?.effectiveScore).toBe(0);
+    const savedExpired = offersRepo.listRecent(10).find((o) => o.id === zeroId);
+    expect(savedExpired?.status).toBe('EXPIRED');
+    expect(savedExpired?.score).toBe(0);
+    expect(savedExpired?.score_details).toBe('Base 0');
+
+    // Disparar manualmente a oferta quente deve persistir a nota final no banco
+    await queue.dispatchNow(queuedId);
+    expect(dispatchedSnapshot?.effectiveScore).toBeGreaterThanOrEqual(55 + 25);
+    const savedSent = offersRepo.listRecent(10).find((o) => o.id === queuedId);
+    expect(savedSent?.status).toBe('SENT');
+    expect(savedSent?.score).toBe(dispatchedSnapshot?.effectiveScore);
+    expect(savedSent?.score_details).toContain('Desc 50% (+35)');
+    expect(savedSent?.score_details).toContain('+1 grupo (+25)');
+  });
 });

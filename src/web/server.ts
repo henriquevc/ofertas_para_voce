@@ -14,7 +14,11 @@ import type { DispatchQueue } from '../queue/dispatchQueue.js';
 import type { ShopeeLinkGenerator } from '../shopee/linkGenerator.js';
 import { logger, type LogEntry } from '../utils/logger.js';
 import type { BaileysClient } from '../whatsapp/baileysClient.js';
-import { buildApiRouter, sanitizeSettingsForClient } from './routes.js';
+import {
+  attachLiveQueueScores,
+  buildApiRouter,
+  sanitizeSettingsForClient,
+} from './routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,7 +123,10 @@ export class WebServer {
     this.deps.processor.on('offerUpdated', () => {
       this.broadcastState();
       this.sendEvent('offers', {
-        offers: this.deps.offersRepo.listRecent(50),
+        offers: attachLiveQueueScores(
+          this.deps.offersRepo.listRecent(50),
+          this.deps.queue,
+        ),
         stats: this.deps.offersRepo.getStatsToday(),
       });
     });

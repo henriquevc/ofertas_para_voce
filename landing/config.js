@@ -40,6 +40,9 @@ window.OFERTAS_CONFIG = {
   // Deixe vazio '' para rodar apenas com os cupons de fallback abaixo enquanto não expõe o backend
   couponApiUrl: 'http://localhost:3333/api/public/ml-coupons',
 
+  // Link da sua Extensão na Chrome Web Store (quando publicar, cole aqui)
+  chromeExtensionUrl: '#instalar-extensao',
+
   // Cupons de fallback exibidos quando a API estiver offline ou ainda não configurada
   fallbackMlCoupons: [
     { code: 'MELI10', label: '10% OFF em produtos selecionados' },
