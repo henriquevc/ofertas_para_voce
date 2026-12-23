@@ -67,19 +67,37 @@ function unwrapMessageText(msg: WAMessage): {
   let content = msg.message;
   if (!content) return { text: '', hasImage: false, mediaType: 'none' };
 
-  // Desembrulha wrappers comuns (ephemeral, viewOnce, edited)
-  if (content.ephemeralMessage?.message) {
-    content = content.ephemeralMessage.message;
+  // Desembrulha wrappers comuns (ephemeral, viewOnce, edited, documentWithCaption)
+  for (let depth = 0; depth < 5 && content; depth += 1) {
+    if (content.ephemeralMessage?.message) {
+      content = content.ephemeralMessage.message;
+      continue;
+    }
+    if (content.viewOnceMessage?.message) {
+      content = content.viewOnceMessage.message;
+      continue;
+    }
+    if (content.viewOnceMessageV2?.message) {
+      content = content.viewOnceMessageV2.message;
+      continue;
+    }
+    if (content.viewOnceMessageV2Extension?.message) {
+      content = content.viewOnceMessageV2Extension.message;
+      continue;
+    }
+    if (content.documentWithCaptionMessage?.message) {
+      content = content.documentWithCaptionMessage.message;
+      continue;
+    }
+    if (content.editedMessage?.message) {
+      content =
+        content.editedMessage.message.protocolMessage?.editedMessage ||
+        content.editedMessage.message;
+      continue;
+    }
+    break;
   }
-  if (content.viewOnceMessage?.message) {
-    content = content.viewOnceMessage.message;
-  }
-  if (content.viewOnceMessageV2?.message) {
-    content = content.viewOnceMessageV2.message;
-  }
-  if (content.editedMessage?.message) {
-    content = content.editedMessage.message;
-  }
+  if (!content) return { text: '', hasImage: false, mediaType: 'none' };
 
   if (content.imageMessage) {
     return {
@@ -191,6 +209,8 @@ const WA_WEB_SW_HEADERS = {
 };
 
 const VERSION_CACHE_TTL_MS = 60 * 60 * 1000;
+const BOOT_BACKLOG_WINDOW_MS = 5 * 60 * 1000;
+const MAX_SEEN_MESSAGE_IDS = 2000;
 
 type WaVersionTuple = [number, number, number];
 
@@ -211,6 +231,7 @@ export class BaileysClient extends EventEmitter {
   private stopping = false;
   private connecting = false;
   private startedAtMs = Date.now();
+  private seenMessageIds = new Set<string>();
   private cachedVersion: { version: WaVersionTuple; fetchedAt: number } | null = null;
   private groupCache = new Map<string, WhatsAppGroupInfo>();
   private groupParticipantsCache = new Map<
@@ -392,7 +413,34 @@ export class BaileysClient extends EventEmitter {
         source,
       });
 
-      const baileysLogger = pino({ level: 'silent' });
+      const baileysLogger = pino(
+        { level: 'warn' },
+        {
+          write(chunk: string) {
+            try {
+              const parsed = JSON.parse(chunk) as Record<string, unknown>;
+              const msgText =
+                typeof parsed.msg === 'string' && parsed.msg
+                  ? parsed.msg
+                  : 'Evento Baileys';
+              const errField =
+                parsed.err && typeof parsed.err === 'object'
+                  ? (parsed.err as { message?: string }).message || String(parsed.err)
+                  : parsed.error
+                    ? String(parsed.error)
+                    : undefined;
+              logger.warn('whatsapp:baileys', msgText, {
+                level: parsed.level,
+                ...(errField ? { error: errField } : {}),
+                ...(parsed.key ? { key: parsed.key } : {}),
+              });
+            } catch {
+              const trimmed = chunk.trim();
+              if (trimmed) logger.warn('whatsapp:baileys', trimmed);
+            }
+          },
+        },
+      );
 
       const sock = makeWASocket({
         version,
@@ -509,23 +557,80 @@ export class BaileysClient extends EventEmitter {
       });
 
       sock.ev.on('messages.upsert', (upsert) => {
-        if (upsert.type !== 'notify') return;
+        if (upsert.type !== 'notify' && upsert.type !== 'append') return;
+        const isHistorySync = upsert.type === 'append';
 
         for (const msg of upsert.messages) {
           const remoteJid = msg.key.remoteJid;
           if (!remoteJid || remoteJid === 'status@broadcast') continue;
 
+          const isGroup = remoteJid.endsWith('@g.us');
+          // Em sincronização de histórico (append), processa apenas mensagens recentes de grupos
+          if (isHistorySync && !isGroup) continue;
+
           const tsSec = Number(msg.messageTimestamp || 0);
+          if (isHistorySync && tsSec <= 0) continue;
           const timestampMs = tsSec > 0 ? tsSec * 1000 : Date.now();
 
-          // Ignora backlog muito antigo (> 2 minutos antes do boot)
-          if (timestampMs < this.startedAtMs - 120_000) {
+          if (isGroup && !msg.message && msg.messageStubType) {
+            logger.warn('whatsapp', 'Mensagem de grupo sem conteúdo (possível falha de descriptografia)', {
+              remoteJid,
+              groupName: this.getGroupName(remoteJid),
+              upsertType: upsert.type,
+              stubType: msg.messageStubType,
+              stubParams: msg.messageStubParameters,
+              timestamp: new Date(timestampMs).toISOString(),
+            });
             continue;
           }
 
-          const isGroup = remoteJid.endsWith('@g.us');
+          // Ignora backlog muito antigo (> 5 minutos antes do boot)
+          if (timestampMs < this.startedAtMs - BOOT_BACKLOG_WINDOW_MS) {
+            if (isGroup && !isHistorySync) {
+              logger.info('whatsapp', 'Mensagem de grupo descartada por janela de backlog do boot', {
+                remoteJid,
+                groupName: this.getGroupName(remoteJid),
+                upsertType: upsert.type,
+                msgTime: new Date(timestampMs).toISOString(),
+                startedAt: new Date(this.startedAtMs).toISOString(),
+              });
+            }
+            continue;
+          }
+
+          const msgKeyId = msg.key.id;
+          if (msgKeyId) {
+            const seenKey = `${remoteJid}:${msgKeyId}`;
+            if (this.seenMessageIds.has(seenKey)) continue;
+            this.seenMessageIds.add(seenKey);
+            if (this.seenMessageIds.size > MAX_SEEN_MESSAGE_IDS) {
+              const oldest = this.seenMessageIds.values().next().value;
+              if (oldest) this.seenMessageIds.delete(oldest);
+            }
+          }
+
           const { text, hasImage, mediaType } = unwrapMessageText(msg);
-          if (isGroup && !text && !hasImage) continue;
+          if (isGroup && !text && !hasImage) {
+            const msgKeys = msg.message ? Object.keys(msg.message) : [];
+            if (
+              msgKeys.length > 0 &&
+              !msgKeys.every(
+                (k) =>
+                  k === 'senderKeyDistributionMessage' ||
+                  k === 'protocolMessage' ||
+                  k === 'reactionMessage' ||
+                  k === 'messageContextInfo',
+              )
+            ) {
+              logger.warn('whatsapp', 'Mensagem de grupo ignorada (tipo sem texto/imagem suportado)', {
+                remoteJid,
+                groupName: this.getGroupName(remoteJid),
+                upsertType: upsert.type,
+                msgKeys,
+              });
+            }
+            continue;
+          }
           if (!isGroup && !text && !hasImage && mediaType === 'none') continue;
 
           const senderJid = isGroup

@@ -56,13 +56,18 @@
     ];
   }
 
+  function isValidCouponCode(code) {
+    return /^[A-Z0-9_-]{3,28}$/.test(code) && /[A-Z]/.test(code);
+  }
+
   function mergeCoupons(apiCoupons) {
     const map = new Map();
-    const all = [].concat(apiCoupons || [], getFallbackCoupons());
+    const hasApiCoupons = Array.isArray(apiCoupons) && apiCoupons.length > 0;
+    const all = hasApiCoupons ? apiCoupons : getFallbackCoupons();
     all.forEach(function (item) {
       if (!item || !item.code) return;
       const code = String(item.code).trim().toUpperCase();
-      if (!code || map.has(code)) return;
+      if (!isValidCouponCode(code) || map.has(code)) return;
       map.set(code, Object.assign({}, item, { code: code }));
     });
     return Array.from(map.values());

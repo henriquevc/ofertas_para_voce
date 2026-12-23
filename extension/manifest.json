@@ -6,8 +6,8 @@
   "description": "Testa automaticamente todos os cupons ativos do grupo Ofertas pra você no seu carrinho do Mercado Livre e aplica o maior desconto.",
   "permissions": ["storage"],
   "host_permissions": [
-    "https://www.mercadolivre.com.br/*",
-    "https://mercadolivre.com.br/*",
+    "https://*.mercadolivre.com.br/*",
+    "https://*.mercadopago.com.br/*",
     "http://localhost:3333/*",
     "http://127.0.0.1:3333/*"
   ],
@@ -37,6 +37,15 @@
       ],
       "js": ["config.js", "content.js"],
       "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.mercadolivre.com.br/*",
+        "https://*.mercadopago.com.br/*"
+      ],
+      "js": ["coupon-frame.js"],
+      "all_frames": true,
       "run_at": "document_idle"
     }
   ]

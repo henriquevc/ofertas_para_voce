@@ -8,6 +8,8 @@ const DEFAULT_CFG = globalThis.OFERTAS_EXT_CONFIG || {
   fallbackCoupons: [],
 };
 
+const DEAD_COUPON_TTL_MS = 24 * 60 * 60 * 1000;
+
 async function getStoredSettings() {
   const data = await chrome.storage.sync.get(['apiBaseUrl', 'customCoupons']);
   return {
@@ -16,19 +18,39 @@ async function getStoredSettings() {
   };
 }
 
-function mergeCoupons(apiCoupons, customCoupons, fallbackCoupons) {
+async function getDeadCouponsMap() {
+  const data = await chrome.storage.local.get(['deadCoupons']);
+  const raw = data.deadCoupons && typeof data.deadCoupons === 'object' ? data.deadCoupons : {};
+  const now = Date.now();
+  const active = {};
+  for (const [code, ts] of Object.entries(raw)) {
+    if (typeof ts === 'number' && now - ts < DEAD_COUPON_TTL_MS) {
+      active[code.toUpperCase()] = ts;
+    }
+  }
+  return active;
+}
+
+function isValidCouponCode(code) {
+  return /^[A-Z0-9_-]{3,28}$/.test(code) && /[A-Z]/.test(code);
+}
+
+function mergeCoupons(apiCoupons, customCoupons, fallbackCoupons, apiConnected, deadMap) {
   const seen = new Map();
+  // Só inclui fallbackCoupons se a API estiver offline ou sem cupons
+  const includeFallback = !apiConnected || !apiCoupons || apiCoupons.length === 0;
   const ordered = [
     ...(Array.isArray(customCoupons) ? customCoupons : []),
     ...(Array.isArray(apiCoupons) ? apiCoupons : []),
-    ...(Array.isArray(fallbackCoupons) ? fallbackCoupons : []),
+    ...(includeFallback && Array.isArray(fallbackCoupons) ? fallbackCoupons : []),
   ];
 
   for (const item of ordered) {
     const rawCode = typeof item === 'string' ? item : item && item.code;
     if (!rawCode) continue;
     const code = String(rawCode).trim().toUpperCase();
-    if (code.length < 3 || code.length > 32 || seen.has(code)) continue;
+    if (!isValidCouponCode(code) || seen.has(code)) continue;
+    if (deadMap && deadMap[code]) continue;
 
     seen.set(code, {
       code,
@@ -45,6 +67,7 @@ function mergeCoupons(apiCoupons, customCoupons, fallbackCoupons) {
 
 async function fetchCoupons(forceRefresh = false) {
   const settings = await getStoredSettings();
+  const deadMap = await getDeadCouponsMap();
   const cached = await chrome.storage.local.get(['couponsCache']);
   const cacheEntry = cached.couponsCache;
 
@@ -60,6 +83,8 @@ async function fetchCoupons(forceRefresh = false) {
         cacheEntry.apiCoupons,
         settings.customCoupons,
         DEFAULT_CFG.fallbackCoupons,
+        cacheEntry.apiConnected,
+        deadMap,
       ),
       apiConnected: cacheEntry.apiConnected,
       updatedAt: cacheEntry.updatedAt,
@@ -112,11 +137,47 @@ async function fetchCoupons(forceRefresh = false) {
       apiCoupons,
       settings.customCoupons,
       DEFAULT_CFG.fallbackCoupons,
+      apiConnected,
+      deadMap,
     ),
     apiConnected,
     updatedAt,
     apiBaseUrl: settings.apiBaseUrl,
   };
+}
+
+async function invalidateCoupon(rawCode, reason) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!isValidCouponCode(code)) return { ok: false };
+
+  const deadMap = await getDeadCouponsMap();
+  deadMap[code] = Date.now();
+
+  const cached = await chrome.storage.local.get(['couponsCache']);
+  const cacheEntry = cached.couponsCache;
+  if (cacheEntry && Array.isArray(cacheEntry.apiCoupons)) {
+    cacheEntry.apiCoupons = cacheEntry.apiCoupons.filter(
+      (c) => String(c.code || '').toUpperCase() !== code,
+    );
+  }
+
+  await chrome.storage.local.set({
+    deadCoupons: deadMap,
+    ...(cacheEntry ? { couponsCache: cacheEntry } : {}),
+  });
+
+  // Notifica o backend para remover globalmente da lista pública (extensão + landing page)
+  const settings = await getStoredSettings();
+  if (settings.apiBaseUrl) {
+    const invalidateUrl = settings.apiBaseUrl.replace(/\/+$/, '') + '/invalidate';
+    fetch(invalidateUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, reason: String(reason || '') }),
+    }).catch(() => {});
+  }
+
+  return { ok: true, code };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -135,6 +196,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'INVALIDATE_COUPON') {
+    invalidateCoupon(msg.code, msg.reason)
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
   if (msg.type === 'GET_SETTINGS') {
     getStoredSettings()
       .then((settings) => sendResponse({ ok: true, settings }))
@@ -148,7 +216,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const customCoupons = Array.isArray(msg.customCoupons)
       ? msg.customCoupons
           .map((c) => String(c).trim().toUpperCase())
-          .filter((c) => c.length >= 3 && c.length <= 32)
+          .filter(isValidCouponCode)
       : [];
 
     chrome.storage.sync

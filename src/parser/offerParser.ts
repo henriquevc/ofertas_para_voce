@@ -14,6 +14,9 @@ export interface ParsedOffer {
   notes: string | null;
   isCouponAnnouncement?: boolean;
   couponDiscount?: string | null;
+  couponActivationSteps?: string[];
+  couponScheduleNote?: string | null;
+  isAppClaimCoupon?: boolean;
 }
 
 const URL_REGEX = /https?:\/\/\S+/gi;
@@ -63,6 +66,19 @@ function stripContentAfterLastOfferUrl(rawText: string): string {
   if (!beforeUrl) return rawText;
 
   return rawText.slice(0, lastOfferUrlEnd).trimEnd();
+}
+
+/**
+ * Remove apenas linhas de spam/assinatura de grupos concorrentes sem cortar o texto
+ * após o link — essencial para anúncios de cupom onde o link fica no passo 1
+ * e os passos 2..4 / horário de uso vêm depois.
+ */
+function stripSpamLinesOnly(rawText: string): string {
+  return rawText
+    .split(/\r?\n/)
+    .filter((line) => !SPAM_LINE_PATTERNS.some((p) => p.test(line)))
+    .join('\n')
+    .trim();
 }
 
 const OFFER_SECTION_BOUNDARY_PATTERNS: RegExp[] = [
@@ -131,6 +147,32 @@ const INVALID_COUPON_WORDS = new Set([
   'BLACK',
   'HOJE',
   'AGORA',
+  'ESTIVER',
+  'FICAR',
+  'SEJA',
+  'SERA',
+  'SERÁ',
+  'VAI',
+  'PODE',
+  'ESTA',
+  'ESTÁ',
+  'FOI',
+  'FOR',
+  'MEIA',
+  'NOITE',
+  'AMANHA',
+  'AMANHÃ',
+  'ANTES',
+  'DEPOIS',
+  'APLICATIVO',
+  'APLICADO',
+  'SALVO',
+  'ATIVADO',
+  'DISPONIVEL',
+  'DISPONÍVEL',
+  'USADO',
+  'VALIDO',
+  'VÁLIDO',
 ]);
 
 export function parseBrlNumber(raw: string): number | null {
@@ -216,17 +258,41 @@ function extractCoupon(text: string): string | null {
 
   // 2. Emoji de cupom seguido diretamente de código em caixa alta (ex: 🎟️ MELI10)
   const emojiRegex =
-    /[🎟️🎫🏷️]\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,21})[`*_"]*(?=\s|$|[.,!?)])/gu;
+    /(?:🎟️?|🎫|🏷️?)\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,21})[`*_"]*(?=\s|$|[.,!?)])/gu;
   for (const m of text.matchAll(emojiRegex)) {
     const candidate = m[1];
-    if (candidate && !/^(OFF|PIX|TOP|VIP|CUPOM|NOVO)$/i.test(candidate)) {
+    if (
+      candidate &&
+      !/^(OFF|PIX|TOP|VIP|CUPOM|NOVO)$/i.test(candidate) &&
+      isValidCouponCode(candidate, false)
+    ) {
       return candidate.toUpperCase();
     }
   }
 
-  // 3. Cupom clicável no anúncio ("Resgate o cupom de R$ 30 no anúncio" / "Aplicar cupom na página")
-  const clickableMatch = text.match(
-    /((?:resgat[ae]r?|ativ[ae]r?|aplic[ae]r?|marqu?e)\s+(?:o\s+)?cupom(?:\s+de\s+(?:R\$\s*[\d.,]+|\d+%))?(?:\s+(?:no\s+an[uú]ncio|na\s+p[aá]gina|no\s+site|no\s+app))?)/i,
+  // 2b. Regra de desconto terminando em ": *CODIGO*" ou "- *CODIGO* 🎟️" (ex: "Cupom *R$ 40 OFF* em R$ 399 - *MELI8R* 🎟️")
+  for (const rawLine of text.split(/\r?\n/)) {
+    const withoutUrls = rawLine.replace(URL_REGEX, '').trim();
+    if (!withoutUrls) continue;
+    const trailingMatch = withoutUrls.match(
+      /^(.+?)\s*[:\-–]\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,23})[`*_"]*\s*(?:[🎟️🎫🏷️]+)?\s*$/u,
+    );
+    if (trailingMatch?.[1] && trailingMatch[2]) {
+      const prefixClean = stripFormattingEdges(trailingMatch[1]);
+      const candidate = trailingMatch[2];
+      if (
+        isCouponDiscountLine(prefixClean) &&
+        isValidCouponCode(candidate, true)
+      ) {
+        return candidate.toUpperCase();
+      }
+    }
+  }
+
+  // 3. Cupom clicável no anúncio ("Resgate o cupom de R$ 30 no anúncio" / "Aplique o *Cupom de 20% OFF no Anúncio*")
+  const cleanForClickable = text.replace(/[*_~`]/g, '');
+  const clickableMatch = cleanForClickable.match(
+    /((?:resgat[ae]r?|ativ[ae]r?|apli(?:c[ae]r?|que)|marqu?e)\s+(?:o\s+)?cupom(?:\s+(?:de\s+)?(?:R\$\s*[\d.,]+|\d{1,2}%)(?:\s*OFF)?)?(?:\s+(?:no\s+an[uú]ncio|na\s+p[aá]gina|no\s+site|no\s+app))?)/i,
   );
   if (clickableMatch?.[1]) {
     const phrase = clickableMatch[1].replace(/\s+/g, ' ').trim();
@@ -237,8 +303,9 @@ function extractCoupon(text: string): string | null {
 }
 
 /**
- * Remove menções de parcelas e regras de cupom (pedido mínimo, limite de desconto, R$ X OFF)
- * para nunca confundir valores de cupom com preço de produto.
+ * Remove menções de parcelas, preços unitários ("R$ 8 cada", "R$ 2/un", "cada um por R$ 8")
+ * e regras de cupom (pedido mínimo, limite de desconto, R$ X OFF)
+ * para nunca confundir esses valores com o preço principal do produto/kit.
  */
 function stripNonProductPricePhrases(text: string): string {
   return text
@@ -251,6 +318,10 @@ function stripNonProductPricePhrases(text: string): string {
       ' ',
     )
     .replace(/R\$\s*[\d.,]+\s*\/\s*(?:R\$\s*)?[\d.,]+/gi, ' ')
+    .replace(
+      /(?:\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*(?:off|de\s+desconto))\s+em\s+R\$\s*[\d.,]+/gi,
+      ' ',
+    )
     .replace(/R\$\s*[\d.,]+\s*(?:off|de\s+desconto)/gi, ' ')
     .replace(
       /(?:em\s+compras?\s+|compras?\s+)?(?:acima\s+de|a\s+partir\s+de|m[ií]n(?:im[oa])?\.?(?:\s+de)?|compras?\s+de)\s*R\$\s*[\d.,]+/gi,
@@ -258,6 +329,40 @@ function stripNonProductPricePhrases(text: string): string {
     )
     .replace(
       /(?:lim(?:ite)?\.?|teto|m[aá]x(?:imo)?\.?|limitad[oa])(?:\s+(?:de|em|a))?\s*(?:desconto\s+(?:de\s+)?)?R\$\s*[\d.,]+/gi,
+      ' ',
+    )
+    // Preço unitário entre parênteses: "(R$ 8 cada)", "(R$ 22/un)", "(sai a R$ 8 o par)", "(cada um por R$ 8)"
+    .replace(
+      /\([^()\n]*R\$[ \t]*[~*_]*[ \t]*[\d.,]+[~*_]*[^()\n]*\)/gi,
+      (match) =>
+        /\b(?:cada|un(?:id(?:ade)?|d)?|unit[aá]ri[oa]|par|pe[cç]a|p[cç]|kg|quilo|litro|lata|rolo|fralda|pacote|pct|caixa|cx|pote|frasco|garrafa|barra|barrinha|sach[eê]|c[aá]psula|caps?|dose|item)\b|\/[ \t]*(?:un|und|unid|par|kg|l\b|ml|g\b|p[cç]|pe[cç]a|lata|rolo|fralda|pct|cx|cada)|\bsai(?:ndo)?[ \t]+(?:a|por)\b/i.test(
+          match,
+        )
+          ? ' '
+          : match,
+    )
+    // Preço seguido diretamente de "cada": "R$ 8 cada", "R$8 cada", "R$ 2,88 cada pote", "R$ 8/cada"
+    .replace(
+      /R\$[ \t]*[~*_]*[ \t]*[\d.,]+[~*_]*[ \t]*(?:\/[ \t]*)?cada\b/gi,
+      ' ',
+    )
+    // Preço com barra por unidade: "R$ 8/un", "R$ 8/unid.", "R$ 10/kg", "R$ 2,50/lata"
+    .replace(
+      /R\$[ \t]*[~*_]*[ \t]*[\d.,]+[~*_]*[ \t]*\/[ \t]*(?:un(?:id(?:ade)?|d)?|par|pe[cç]a|p[cç]|kg|quilo|litro|l|ml|g|lata|rolo|fralda|pacote|pct|caixa|cx|pote|frasco|garrafa|barra|barrinha|sach[eê]|c[aá]psula|caps?|dose|item)\b\.?/gi,
+      ' ',
+    )
+    // Preço seguido de "por unidade", "a unidade", "o par", "por kg", etc.
+    .replace(
+      /R\$[ \t]*[~*_]*[ \t]*[\d.,]+[~*_]*[ \t]+(?:(?:por|p\/)[ \t]+(?:un(?:id(?:ade)?|d)?|par|pe[cç]a|p[cç]|kg|quilo|litro|lata|rolo|fralda|pacote|pct|caixa|cx|pote|frasco|garrafa|barra|barrinha|sach[eê]|c[aá]psula|caps?|dose|item)|(?:a|o)[ \t]+(?:unid(?:ade)?|par|pe[cç]a|kg|quilo|litro|lata|rolo|fralda|dose|c[aá]psula|barrinha|sach[eê]|item))\b\.?/gi,
+      ' ',
+    )
+    // Frases de preço unitário com "cada ... por R$ X" ou "valor/preço unitário: R$ X"
+    .replace(
+      /\bcada(?:[ \t]+[A-Za-zÀ-ÿ0-9]+){0,3}[ \t]+(?:sai(?:ndo)?[ \t]+)?(?:por|a)[ \t]+(?:apenas[ \t]+|s[oó][ \t]+|menos[ \t]+de[ \t]+)?[~*_]*R\$[ \t]*[~*_]*[ \t]*[\d.,]+[~*_]*/gi,
+      ' ',
+    )
+    .replace(
+      /\b(?:valor|pre[cç]o)[ \t]+unit[aá]rio[ \t]*:?[ \t]*[~*_]*R\$[ \t]*[~*_]*[ \t]*[\d.,]+[~*_]*/gi,
       ' ',
     );
 }
@@ -380,30 +485,34 @@ function extractCouponEntries(rawText: string): CouponEntry[] {
   const entries: CouponEntry[] = [];
   const seen = new Set<string>();
   let pendingDiscountParts: string[] = [];
+  let lastEntryWithoutDiscountIdx = -1;
 
   const pushEntry = (code: string, discount: string | null) => {
     const upper = code.toUpperCase();
     if (seen.has(upper)) return;
     seen.add(upper);
-    entries.push({
+    const entry: CouponEntry = {
       code: upper,
       discount: discount?.trim() || null,
-    });
+    };
+    entries.push(entry);
+    lastEntryWithoutDiscountIdx = entry.discount ? -1 : entries.length - 1;
   };
 
   for (const rawLine of lines) {
     const withoutUrls = rawLine.replace(URL_REGEX, '').trim();
     if (!withoutUrls) {
-      // Linha em branco separa blocos; só limpa se já tivermos um cupom antes
+      // Linha em branco separa blocos: impede associar desconto de um bloco ao cupom do bloco anterior
+      lastEntryWithoutDiscountIdx = -1;
       continue;
     }
 
     const cleanLine = stripFormattingEdges(withoutUrls);
     if (!cleanLine) continue;
 
-    // Caso 1: Formato abreviado "ZOQMELI - R$20/159" ou "MELI10 - 10% OFF acima de R$ 100"
+    // Caso 1: Formato abreviado "ZOQMELI - R$20/159", "MELI10 - 10% OFF..." ou "`X0MELI` > R$20 OFF a partir de R$199"
     const shortMatch = cleanLine.match(
-      /^([A-Z0-9][A-Z0-9_-]{3,20})\s*[-–:]\s*((?:R\$\s*[\d.,]+\s*\/\s*(?:R\$\s*)?[\d.,]+|\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF).*)$/i,
+      /^([A-Z0-9][A-Z0-9_-]{3,20})\s*[-–:>]\s*((?:R\$\s*[\d.,]+\s*\/\s*(?:R\$\s*)?[\d.,]+|\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF).*)$/i,
     );
     if (
       shortMatch?.[1] &&
@@ -413,6 +522,30 @@ function extractCouponEntries(rawText: string): CouponEntry[] {
       pushEntry(shortMatch[1], shortMatch[2].replace(/\s+/g, ' ').trim());
       pendingDiscountParts = [];
       continue;
+    }
+
+    // Caso 1b: Regra de desconto seguida do código no final da linha
+    // Ex: "🎟️ R$180 OFF acima de R$999: *NKMELI*" ou "Cupom *R$ 40 OFF* em R$ 399 - *MELI8R* 🎟️"
+    const trailingCodeMatch = withoutUrls.match(
+      /^(.+?)\s*[:\-–]\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,23})[`*_"]*\s*(?:[🎟️🎫🏷️]+)?\s*$/u,
+    );
+    if (trailingCodeMatch?.[1] && trailingCodeMatch[2]) {
+      const prefixClean = stripFormattingEdges(
+        trailingCodeMatch[1].replace(/^\s*cupom\s+/i, ''),
+      );
+      const candidate = trailingCodeMatch[2];
+      if (
+        isCouponDiscountLine(prefixClean) &&
+        isValidCouponCode(candidate, true)
+      ) {
+        const discount =
+          pendingDiscountParts.length > 0
+            ? [...pendingDiscountParts, prefixClean].join(' ').replace(/\s+/g, ' ').trim()
+            : prefixClean;
+        pushEntry(candidate, discount);
+        pendingDiscountParts = [];
+        continue;
+      }
     }
 
     // Caso 2: Linha com rótulo explícito "Cupom: CODIGO" / "Código: CODIGO"
@@ -443,11 +576,12 @@ function extractCouponEntries(rawText: string): CouponEntry[] {
 
     // Caso 3: Emoji de cupom seguido diretamente do código (ex: 🎟️ MELI10)
     const emojiMatch = withoutUrls.match(
-      /[🎟️🎫🏷️]\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,21})[`*_"]*(?=\s|$|[.,!?)])/u,
+      /(?:🎟️?|🎫|🏷️?)\s*[`*_"]*([A-Z0-9][A-Z0-9_-]{3,21})[`*_"]*(?=\s|$|[.,!?)])/u,
     );
     if (
       emojiMatch?.[1] &&
-      !/^(OFF|PIX|TOP|VIP|CUPOM|NOVO)$/i.test(emojiMatch[1])
+      !/^(OFF|PIX|TOP|VIP|CUPOM|NOVO)$/i.test(emojiMatch[1]) &&
+      isValidCouponCode(emojiMatch[1], false)
     ) {
       const discount =
         pendingDiscountParts.length > 0
@@ -458,9 +592,15 @@ function extractCouponEntries(rawText: string): CouponEntry[] {
       continue;
     }
 
-    // Caso 4: Linha de descrição de desconto/regra que precede o código do cupom
+    // Caso 4: Linha de descrição de desconto/regra logo APÓS "Cupom: CODIGO" (ex: Tênis Ofertas)
+    // ou que precede o próximo código de cupom
     if (isCouponDiscountLine(cleanLine)) {
-      pendingDiscountParts.push(cleanLine);
+      if (lastEntryWithoutDiscountIdx >= 0 && pendingDiscountParts.length === 0) {
+        entries[lastEntryWithoutDiscountIdx].discount = cleanLine;
+        lastEntryWithoutDiscountIdx = -1;
+      } else {
+        pendingDiscountParts.push(cleanLine);
+      }
       continue;
     }
 
@@ -472,6 +612,7 @@ function extractCouponEntries(rawText: string): CouponEntry[] {
 
     // Outra linha qualquer (cabeçalho/nota) reinicia o buffer de desconto pendente
     pendingDiscountParts = [];
+    lastEntryWithoutDiscountIdx = -1;
   }
 
   return entries;
@@ -484,15 +625,23 @@ function extractCouponDiscountSummary(rawText: string): string | null {
   const parts: string[] = [];
 
   const offMatch = cleanText.match(
-    /(\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF|at[eé]\s*\d{1,2}%\s*OFF|at[eé]\s*R\$\s*[\d.,]+\s*(?:OFF|de\s+desconto))/i,
+    /(\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF|\bat[eé]\s*\d{1,2}%\s*OFF|\bat[eé]\s*R\$\s*[\d.,]+\s*(?:OFF|de\s+desconto)|\bcupom\s+de\s+R\$\s*[\d.,]+)/i,
   );
   if (offMatch?.[1]) {
-    parts.push(offMatch[1].replace(/\s+/g, ' ').trim());
+    const normalizedOff = offMatch[1]
+      .replace(/^cupom\s+de\s+/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    parts.push(/OFF|desconto/i.test(normalizedOff) ? normalizedOff : `${normalizedOff} OFF`);
   }
 
-  const minMatch = cleanText.match(
-    /((?:em\s+compras?\s+)?(?:acima\s+de|a\s+partir\s+de|m[ií]n(?:imo)?\.?(?:\s+de)?)\s*R\$\s*[\d.,]+)/i,
-  );
+  const minMatch =
+    cleanText.match(
+      /((?:em\s+compras?\s+)?(?:acima\s+de|a\s+partir\s+de|m[ií]n(?:imo)?\.?(?:\s+de)?)\s*R\$\s*[\d.,]+)/i,
+    ) ||
+    cleanText.match(
+      /(?:\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF)\s+(em\s+R\$\s*[\d.,]+)/i,
+    );
   if (minMatch?.[1]) {
     parts.push(
       minMatch[1].replace(/\s+/g, ' ').replace(/[,.;:\s]+$/, '').trim(),
@@ -506,6 +655,13 @@ function extractCouponDiscountSummary(rawText: string): string | null {
     parts.push(
       limitMatch[1].replace(/\s+/g, ' ').replace(/[,.;:\s]+$/, '').trim(),
     );
+  }
+
+  const scopeMatch = cleanText.match(
+    /(em\s+(?:entregas?\s+full|lojas?\s+oficiais))/i,
+  );
+  if (scopeMatch?.[1] && parts.length > 0) {
+    parts.push(scopeMatch[1].replace(/\s+/g, ' ').trim());
   }
 
   if (parts.length > 0) {
@@ -525,19 +681,201 @@ function extractCouponDiscountSummary(rawText: string): string | null {
   return null;
 }
 
-function extractCouponUsageNotes(rawText: string): string | null {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => stripFormattingEdges(l.replace(URL_REGEX, '')))
-    .filter((l) => l.length >= 8);
+const NUMBERED_STEP_REGEX =
+  /^\s*(?:([1-9])\s*(?:[.)\-–:]|\uFE0F?\u20E3)\s*|([1-9])\s+(?=[A-Za-zÀ-ÿ]))(.+)$/u;
 
+const SCHEDULE_LINE_PATTERNS: RegExp[] = [
+  /meia[\s-]*noite/i,
+  /a\s+partir\s+d(?:as?|e|o)\s+(?:\d{1,2}\s*(?:h(?:\d{2})?|:\d{2})|meia[\s-]*noite|amanh[aã]|hoje)/i,
+  /(?:use|usar|utiliz(?:ar|e)|v[aá]lido|ativo|liberado|come[cç]a|funciona|dispon[ií]vel)\s+(?:[àa]s|ap[oó]s|depois\s+d[aeo]|a\s+partir|hoje\s+[àa]s|amanh[aã]|meia[\s-]*noite)\b/i,
+  /\b(?:00h(?:00)?|00:00|\d{1,2}h(?:\d{2})?)\b.*\b(?:use|usar|utiliz|resgat|v[aá]lido|ativo|liber|come[cç]|funciona|hor[aá]rio|cupom)\b/i,
+  /\b(?:use|usar|utiliz|resgat|v[aá]lido|ativo|liber|come[cç]|funciona|hor[aá]rio|cupom)\b.*\b(?:00h(?:00)?|00:00|\d{1,2}h(?:\d{2})?)\b/i,
+  /resgate\s+(?:agora|hoje|j[aá]).*(?:use|usar|utiliz|amanh[aã]|meia[\s-]*noite|00h|\d{1,2}h)/i,
+];
+
+function isScheduleLine(line: string): boolean {
+  return SCHEDULE_LINE_PATTERNS.some((p) => p.test(line));
+}
+
+function normalizeStepText(rawStep: string, hadUrl: boolean): string {
+  let step = rawStep
+    .replace(URL_REGEX, '')
+    .replace(/[*_~`]/g, '')
+    .replace(/\u200B|\u200C|\u200D|\uFE0E|\uFE0F|\u2060/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Normaliza referências ao link da mensagem original ("aqui:", "NESTE LINK:", "por esse link:", "pelo link:")
+  const mentionsLink =
+    hadUrl ||
+    /\b(?:neste\s+link|nesse\s+link|por\s+es[st]e\s+link|pelo\s+link|no\s+link|aqui)\s*:?\s*$/i.test(
+      step,
+    ) ||
+    /(?:entre|abra|acesse)\s+no\s+(?:app|aplicativo)[^:]*:\s*$/i.test(step);
+
+  if (mentionsLink) {
+    step = step
+      .replace(
+        /\s*(?:neste\s+link|nesse\s+link|por\s+es[st]e\s+link|pelo\s+link|no\s+link|aqui)\s*:?\s*$/i,
+        '',
+      )
+      .replace(/:\s*$/, '')
+      .trim();
+    if (step && !/link\s+abaixo/i.test(step)) {
+      step = `${step} pelo link abaixo`;
+    }
+  } else {
+    step = step.replace(/:\s*$/, '').trim();
+  }
+
+  return step;
+}
+
+/**
+ * Extrai passos numerados de resgate no aplicativo (ex: "1 Entre no APP...", "2 Clique em Mais...").
+ */
+function extractCouponActivationSteps(rawText: string): string[] {
+  const lines = rawText.split(/\r?\n/);
+  const steps: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    const match = trimmed.match(NUMBERED_STEP_REGEX);
+    if (!match) continue;
+
+    const hadUrl = URL_REGEX.test(trimmed);
+    URL_REGEX.lastIndex = 0;
+
+    const stepBody = normalizeStepText(match[3] || '', hadUrl);
+    if (stepBody.length < 4) continue;
+    // Evita confundir listagens de produtos com preço ("1. Mouse R$ 99") com passos de resgate
+    if (/R\$\s*[\d.,]+/i.test(stepBody)) continue;
+
+    steps.push(stepBody);
+    if (steps.length >= 6) break;
+  }
+
+  return steps.length >= 2 ? steps : [];
+}
+
+/**
+ * Extrai aviso de horário/regra de ativação antecipada
+ * (ex: "Resgate Agora e use Meia-Noite", "o uso começa a partir da meia-noite!", "válido a partir das 20h").
+ */
+function extractCouponScheduleNote(rawText: string): string | null {
+  const lines = rawText.split(/\r?\n/);
+  let fallbackFromStep: string | null = null;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    const isNumbered = NUMBERED_STEP_REGEX.test(trimmed);
+    const cleaned = stripFormattingEdges(
+      trimmed.replace(URL_REGEX, ' pelo link abaixo '),
+    ).replace(/^(?:obs\.?|importante|aten[cç][aã]o|aviso)\s*:?\s*/i, '');
+    if (cleaned.length < 8) continue;
+
+    if (!isScheduleLine(cleaned)) continue;
+
+    // Se a linha traz múltiplas frases (ex: aviso + instrução de resgate com link),
+    // extrai só a frase do horário para ficar bem objetiva.
+    let candidate = cleaned;
+    if (candidate.includes('pelo link abaixo')) {
+      const sentences = candidate
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const scheduleSentence = sentences.find(
+        (s) => isScheduleLine(s) && !/pelo link abaixo/i.test(s),
+      );
+      if (scheduleSentence) {
+        candidate = scheduleSentence;
+      }
+    }
+
+    if (isNumbered) {
+      if (!fallbackFromStep) {
+        fallbackFromStep = candidate.replace(/^\d+\s*[.)\-–:]?\s*/, '').trim();
+      }
+      continue;
+    }
+
+    // Capitaliza a primeira letra caso venha em minúscula (ex: "resgate AGORA...")
+    return candidate.charAt(0).toUpperCase() + candidate.slice(1);
+  }
+
+  return fallbackFromStep;
+}
+
+function detectAppClaimCoupon(
+  rawText: string,
+  hasAlphanumericCode: boolean,
+  activationSteps: string[],
+): boolean {
+  if (hasAlphanumericCode) return false;
+  if (activationSteps.length >= 2) return true;
+
+  const clean = rawText.replace(/[*_~`]/g, '');
+  return (
+    /(?:no\s+(?:app|aplicativo)|rodap[eé]|canto\s+inferior|clicar?\s+em\s+["“']?resgatar|pr[oó]ximo\s+cupom|resgate\s+(?:o\s+)?cupom\s+(?:agora|hoje|j[aá]|para\s+usar|no\s+app|no\s+aplicativo)|liberou\s+o\s+resgate\s+de\s+um\s+cupom)/i.test(
+      clean,
+    )
+  );
+}
+
+function extractCouponUsageNotes(
+  rawText: string,
+  scheduleNote: string | null,
+  activationSteps: string[],
+): string | null {
+  const lines = rawText.split(/\r?\n/);
   const notes: string[] = [];
-  for (const line of lines) {
+  const scheduleLower = scheduleNote?.toLowerCase() ?? '';
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    // Passos numerados já são exibidos em bloco dedicado
+    if (activationSteps.length >= 2 && NUMBERED_STEP_REGEX.test(trimmed)) {
+      continue;
+    }
+
+    const hadUrl = URL_REGEX.test(trimmed);
+    URL_REGEX.lastIndex = 0;
+
+    let line = stripFormattingEdges(
+      trimmed.replace(URL_REGEX, hadUrl ? 'pelo link abaixo' : ''),
+    ).replace(/^(?:obs\.?|importante|aten[cç][aã]o|aviso)\s*:?\s*/i, '');
+    if (line.length < 8) continue;
+
+    // Se a linha inteira já foi capturada como aviso de horário, não duplica
+    if (scheduleLower && line.toLowerCase().includes(scheduleLower)) {
+      // Mas se havia uma segunda frase útil (ex: "Pra resgatar, é só entrar pelo link abaixo e clicar em Resgatar"), mantém só ela
+      const remaining = line
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(
+          (s) =>
+            s.length >= 8 &&
+            !scheduleLower.includes(s.toLowerCase()) &&
+            /resgat|clicar|app|aplicativo|selecionad|mostrar\s+mais/i.test(s),
+        )
+        .join(' ');
+      if (remaining) {
+        notes.push(remaining.replace(/entrar\s+aqui\s+pelo\s+link\s+abaixo/gi, 'entrar pelo link abaixo'));
+      }
+      continue;
+    }
+
     if (
-      /itens?\s+selecionados|mostrar\s+mais|pesquise\s+o\s+produto|todo\s+o\s+site|produtos?\s+selecionados|v[aá]lido\s+(?:para|em|no|at[eé])|exclusivo/i.test(
+      /itens?\s+selecionados|mostrar\s+mais|pesquise\s+o\s+produto|todo\s+o\s+site|produtos?\s+selecionados|v[aá]lido\s+(?:para|em|no|at[eé])|exclusivo|clicar?\s+em\s+["“']?resgatar/i.test(
         line,
       )
     ) {
+      line = line.replace(/entrar\s+aqui\s+pelo\s+link\s+abaixo/gi, 'entrar pelo link abaixo');
       notes.push(line);
     }
   }
@@ -561,14 +899,35 @@ function detectCouponAnnouncement(
       clean,
     );
 
-  const hasCouponHeadline =
-    /(?:^|\n)\s*[🔥⚡🚨💥🎟️🎫🏷️💸📣✨]*\s*(?:(?:liberado|novo|saiu)\s+)?cupo(?:m|ns)\s+(?:novo|novos|mercado\s*livre|no\s+mercado\s*livre|do\s+mercado\s*livre|ml|shopee|na\s+shopee|da\s+shopee|liberado|ativo|rel[aâ]mpago|especial|exclusivo|black|de\s+desconto|de\s+\d+%|dispon[ií]vel)/iu.test(
+  // Ofertas de produto reais (ex: "💵 R$ 138 no PIX" + "🏷️ Resgate o cupom 20% OFF no anúncio" + "Link do produto:")
+  // NUNCA devem ser confundidas com anúncio de cupom genérico.
+  const hasExplicitProductOfferCue =
+    hasExplicitProductDePor ||
+    /link\s+do\s+produto/i.test(clean) ||
+    /(?:^|\n)\s*[💵💰]+\s*(?:por(?:\s+(?:apenas|s[oó]))?\s*:?\s*)?R\$\s*[\d.,]+/iu.test(
       clean,
     );
 
+  // Cabeçalhos de cupom devem aparecer no topo da mensagem (primeiras 2 linhas não vazias),
+  // nunca no meio de uma oferta de produto (como "🏷️ Resgate o cupom 20% OFF no anúncio").
+  const topLines = clean
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('\n');
+
+  const hasCouponHeadline =
+    /(?:^|\n)\s*[🔥⚡🚨💥🎟️🎫🏷️💸📣✨🔴‼️❗👉⚠️]*\s*(?:(?:liberado|novo|novos|saiu|pr[oó]ximo|resgat[ae]r?(?:\s+o)?|resgatem!?)\s+)?cupo(?:m|ns)\s+(?:novo|novos|mercado\s*livre|no\s+mercado\s*livre|do\s+mercado\s*livre|ml|shopee|na\s+shopee|da\s+shopee|liberado|ativo|rel[aâ]mpago|especial|exclusivo|black|de\s+desconto|de\s+\d+%|dispon[ií]vel|\d{1,2}%\s*off|r\$\s*[\d.,]+\s*off|no\s+app|do\s+app|no\s+aplicativo|agora)/iu.test(
+      topLines,
+    ) ||
+    /(?:^|\n)\s*[🔥⚡🚨💥🎟️🎫🏷️💸📣✨🔴‼️❗👉⚠️]*\s*(?:pr[oó]ximo\s+cupo(?:m|ns)|resgat[ae]r?\s+(?:o\s+)?cupo(?:m|ns)(?!\s+(?:\d{1,2}%\s*off\s+)?no\s+an[uú]ncio)|resgat[ae]r?\s+(?:r\$\s*[\d.,]+|\d{1,2}%)\s*off|sextou\s+com\s+uma\s+chuva\s+de\s+cupo(?:m|ns)|chuva\s+de\s+cupo(?:m|ns))/iu.test(
+      topLines,
+    );
+
   // Cabeçalho explícito de anúncio de cupom (ex: "*CUPOM MERCADO LIVRE*") sempre vence,
-  // mesmo se algum texto tiver uma abreviação inédita com R$ (exceto se tiver "De R$ X por R$ Y")
-  if (hasCouponHeadline && !hasExplicitProductDePor) {
+  // exceto quando há sinais explícitos de oferta de produto real (De/Por, 💵 R$ X, Link do produto)
+  if (hasCouponHeadline && !hasExplicitProductOfferCue) {
     return true;
   }
 
@@ -579,7 +938,7 @@ function detectCouponAnnouncement(
 
   const hasCouponRulePattern =
     /(?:\d{1,2}%\s*OFF|R\$\s*[\d.,]+\s*OFF|R\$\s*[\d.,]+\s*\/\s*(?:R\$\s*)?[\d.,]+)/i.test(clean) &&
-    /(?:acima\s+de|a\s+partir\s+de|lim(?:ite)?\.?|limitad[oa]\s+(?:a|em)|teto\s+de|m[ií]n(?:imo)?\.?|m[aá]x(?:imo)?\.?|itens?\s+selecionados|todo\s+o\s+site|pesquise\s+o\s+produto|cupom|ative\s+aqui)/i.test(
+    /(?:acima\s+de|a\s+partir\s+de|lim(?:ite)?\.?|limitad[oa]\s+(?:a|em)|teto\s+de|m[ií]n(?:imo)?\.?|m[aá]x(?:imo)?\.?|itens?\s+selecionados|todo\s+o\s+site|pesquise\s+o\s+produto|cupom|ative\s+aqui|resgat[ae]r?|meia[\s-]*noite|no\s+app|no\s+aplicativo|rodap[eé])/i.test(
       clean,
     );
 
@@ -588,8 +947,16 @@ function detectCouponAnnouncement(
       clean,
     );
 
+  const hasAppClaimTutorial =
+    /cupo(?:m|ns)/i.test(clean) &&
+    /resgat[ae]r?/i.test(clean) &&
+    /(?:no\s+(?:app|aplicativo)|rodap[eé]|canto\s+inferior|meia[\s-]*noite|a\s+partir\s+d(?:as?|e|o)\s+\d{1,2}h)/i.test(
+      clean,
+    );
+
   return Boolean(
     hasCouponRulePattern ||
+      hasAppClaimTutorial ||
       (hasGenericCouponInstruction && coupon),
   );
 }
@@ -744,37 +1111,67 @@ export function parseOfferMessage(
   }
 
   const cleanedInput = stripContentAfterLastOfferUrl(rawText);
+  const fullWithoutSpam = stripSpamLinesOnly(rawText);
 
   const isShopeeContext =
     options?.store === 'shopee' ||
-    (!options?.store && /\bshopee\b|shope\.ee|shp\.ee/i.test(cleanedInput));
+    (!options?.store && /\bshopee\b|shope\.ee|shp\.ee/i.test(fullWithoutSpam));
 
   const installments = extractInstallments(cleanedInput);
   const coupon = extractCoupon(cleanedInput);
   const prices = extractPrices(cleanedInput);
-  const isCouponAnnouncement = detectCouponAnnouncement(cleanedInput, prices, coupon);
+  const fullPrices = extractPrices(fullWithoutSpam);
+  const isCouponAnnouncement =
+    detectCouponAnnouncement(cleanedInput, prices, coupon) ||
+    (prices.currentPrice === null &&
+      fullPrices.currentPrice === null &&
+      detectCouponAnnouncement(fullWithoutSpam, fullPrices, extractCoupon(fullWithoutSpam)));
 
   if (isCouponAnnouncement) {
-    const couponEntries = extractCouponEntries(cleanedInput);
-    const couponDiscount = extractCouponDiscountSummary(cleanedInput);
-    const usageNotes = extractCouponUsageNotes(cleanedInput);
-    const extraBadges = extractNotes(cleanedInput);
+    const couponSource = fullWithoutSpam || cleanedInput;
+    const couponEntries = extractCouponEntries(couponSource);
+    const couponDiscount = extractCouponDiscountSummary(couponSource);
+    const activationSteps = extractCouponActivationSteps(couponSource);
+    const scheduleNote = extractCouponScheduleNote(couponSource);
+    const usageNotes = extractCouponUsageNotes(
+      couponSource,
+      scheduleNote,
+      activationSteps,
+    );
+    const extraBadges = extractNotes(couponSource);
     const notes = [usageNotes, extraBadges].filter(Boolean).join('\n') || null;
 
-    const primaryCoupon = couponEntries[0]?.code ?? coupon;
+    const rawPrimaryCoupon =
+      couponEntries[0]?.code ?? extractCoupon(couponSource) ?? coupon;
+    const hasAlphanumericCode = Boolean(
+      couponEntries.length > 0 ||
+        (rawPrimaryCoupon && /^[A-Z0-9_-]{3,24}$/.test(rawPrimaryCoupon.trim())),
+    );
+    const isAppClaimCoupon = detectAppClaimCoupon(
+      couponSource,
+      hasAlphanumericCode,
+      activationSteps,
+    );
+
+    // Em cupons de resgate no app (sem código digitável), não polui o campo `coupon` com texto genérico ("Resgate o cupom")
+    const primaryCoupon = isAppClaimCoupon ? null : rawPrimaryCoupon;
     const isMultiCoupon = couponEntries.length > 1;
 
     const defaultCouponTitle = isShopeeContext
-      ? isMultiCoupon
-        ? `Cupons Shopee (${couponEntries.length})`
-        : primaryCoupon
-          ? `Cupom Shopee: ${primaryCoupon}`
-          : 'Cupom Novo na Shopee'
-      : isMultiCoupon
-        ? `Cupons Mercado Livre (${couponEntries.length})`
-        : primaryCoupon
-          ? `Cupom Mercado Livre: ${primaryCoupon}`
-          : 'Cupom Novo no Mercado Livre';
+      ? isAppClaimCoupon
+        ? 'Resgate Cupom no App — Shopee'
+        : isMultiCoupon
+          ? `Cupons Shopee (${couponEntries.length})`
+          : primaryCoupon
+            ? `Cupom Shopee: ${primaryCoupon}`
+            : 'Cupom Novo na Shopee'
+      : isAppClaimCoupon
+        ? 'Resgate Cupom no App — Mercado Livre'
+        : isMultiCoupon
+          ? `Cupons Mercado Livre (${couponEntries.length})`
+          : primaryCoupon
+            ? `Cupom Mercado Livre: ${primaryCoupon}`
+            : 'Cupom Novo no Mercado Livre';
 
     return {
       headline: null,
@@ -787,6 +1184,9 @@ export function parseOfferMessage(
       notes,
       isCouponAnnouncement: true,
       couponDiscount,
+      couponActivationSteps: activationSteps.length > 0 ? activationSteps : undefined,
+      couponScheduleNote: scheduleNote,
+      isAppClaimCoupon,
     };
   }
 

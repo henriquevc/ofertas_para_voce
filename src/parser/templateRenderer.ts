@@ -147,25 +147,43 @@ export function renderCouponTemplate(
 
   const couponsList =
     data.coupons && data.coupons.length > 1 ? data.coupons : null;
+  const isAppClaim = Boolean(data.isAppClaimCoupon && !couponsList);
 
   if (couponsList) {
     tpl = tpl
       .replace(/CUPOM\s+NOVO/g, 'CUPONS NOVOS')
       .replace(/Cupom\s+Novo/gi, 'Cupons Novos')
       .replace(/Ative\s+o\s+cupom/gi, 'Ative os cupons');
+  } else if (isAppClaim) {
+    tpl = tpl
+      .replace(/CUPOM\s+NOVO\s+NO\s+MERCADO\s+LIVRE/g, 'RESGATE CUPOM NO APP DO MERCADO LIVRE')
+      .replace(/Cupom\s+Novo\s+no\s+Mercado\s+Livre/gi, 'Resgate Cupom no App do Mercado Livre')
+      .replace(/CUPOM\s+NOVO\s+NA\s+SHOPEE/g, 'RESGATE CUPOM NO APP DA SHOPEE')
+      .replace(/Cupom\s+Novo\s+na\s+Shopee/gi, 'Resgate Cupom no App da Shopee')
+      .replace(/CUPOM\s+NOVO/g, 'RESGATE CUPOM NO APP')
+      .replace(/Ative\s+o\s+cupom\s*\/\s*confira\s+os\s+produtos/gi, 'Abra o app / resgate por aqui');
   }
 
   const titulo =
     data.title?.trim() ||
     (store === 'shopee'
-      ? couponsList
-        ? 'Cupons Novos na Shopee'
-        : 'Cupom Novo na Shopee'
-      : couponsList
-        ? 'Cupons Novos no Mercado Livre'
-        : 'Cupom Novo no Mercado Livre');
+      ? isAppClaim
+        ? 'Resgate Cupom no App — Shopee'
+        : couponsList
+          ? 'Cupons Novos na Shopee'
+          : 'Cupom Novo na Shopee'
+      : isAppClaim
+        ? 'Resgate Cupom no App — Mercado Livre'
+        : couponsList
+          ? 'Cupons Novos no Mercado Livre'
+          : 'Cupom Novo no Mercado Livre');
   const desconto = data.couponDiscount?.trim() || '';
   const cupom = data.coupon?.trim() || '';
+  const horario = data.couponScheduleNote?.trim() || '';
+  const passosLista = (data.couponActivationSteps || [])
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const passos = passosLista.map((s, idx) => `${idx + 1}. ${s}`).join('\n');
   const observacao = data.notes?.trim() || '';
 
   let descontoLinha: string;
@@ -191,7 +209,24 @@ export function renderCouponTemplate(
       : '';
   }
 
-  const observacaoLinha = observacao ? `ℹ️ ${observacao}\n` : '';
+  const horarioLinha = horario ? `⏰ *${horario}*\n` : '';
+  const passosLinha = passos ? `\n📲 *Como resgatar no app:*\n${passos}\n` : '';
+  const baseObservacaoLinha = observacao ? `ℹ️ ${observacao}\n` : '';
+
+  const hasExplicitScheduleToken =
+    tpl.includes('{{horario}}') || tpl.includes('{{horario_linha}}');
+  const hasExplicitStepsToken =
+    tpl.includes('{{passos}}') || tpl.includes('{{passos_linha}}');
+
+  // Se o template salvo não usa {{horario_linha}} ou {{passos_linha}} explicitamente,
+  // injeta automaticamente no bloco {{observacao_linha}} para nunca perder horário nem passo a passo.
+  const observacaoLinha = [
+    !hasExplicitScheduleToken ? horarioLinha : '',
+    baseObservacaoLinha,
+    !hasExplicitStepsToken ? passosLinha : '',
+  ]
+    .filter(Boolean)
+    .join('');
 
   const replacements: Record<string, string> = {
     '{{titulo}}': titulo,
@@ -200,6 +235,10 @@ export function renderCouponTemplate(
     '{{desconto_linha}}': descontoLinha,
     '{{cupom}}': cupom,
     '{{cupom_linha}}': cupomLinha,
+    '{{horario}}': horario,
+    '{{horario_linha}}': horarioLinha,
+    '{{passos}}': passos,
+    '{{passos_linha}}': passosLinha,
     '{{observacao}}': observacao,
     '{{observacao_linha}}': observacaoLinha,
     '{{link}}': data.link,

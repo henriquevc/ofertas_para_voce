@@ -26,7 +26,9 @@
    */
   function parseMoneyFromElement(el) {
     if (!el) return null;
-    const andesNodes = el.querySelectorAll('.andes-money-amount');
+    const andesNodes = Array.from(el.querySelectorAll('.andes-money-amount')).filter(
+      (n) => !n.closest('s, del, .andes-money-amount--previous'),
+    );
     if (andesNodes.length > 0) {
       const target = andesNodes[andesNodes.length - 1];
       const fracEl = target.querySelector('.andes-money-amount__fraction');
@@ -50,13 +52,26 @@
     return Number.isFinite(num) ? num : null;
   }
 
+  function findSummaryContainer() {
+    const known = document.querySelector('[class*="summary"], aside');
+    if (known && !known.closest('#opv-coupon-widget')) return known;
+
+    const headings = document.querySelectorAll('h1, h2, h3, h4, span, div');
+    for (const el of headings) {
+      if (el.closest('#opv-coupon-widget')) continue;
+      const txt = (el.innerText || '').trim();
+      if (/^resumo da compra$/i.test(txt)) {
+        return el.closest('section, aside, article, div')?.parentElement || el.parentElement;
+      }
+    }
+    return null;
+  }
+
   function readCartTotal() {
     const prioritySelectors = [
       '[data-testid="summary-total"]',
       '.summary-row--total',
       '[class*="summary"] [class*="total"]',
-      'aside',
-      '[class*="summary"]',
     ];
 
     for (const sel of prioritySelectors) {
@@ -67,6 +82,26 @@
         if (val !== null && val > 0) return val;
       }
     }
+
+    // Busca a linha específica de "Total" dentro do Resumo da compra (ignora "Você economizou")
+    const summary = findSummaryContainer();
+    if (summary) {
+      const rows = summary.querySelectorAll('div, li, tr, p');
+      for (const row of rows) {
+        if (row.closest('#opv-coupon-widget')) continue;
+        const txt = (row.innerText || '').trim();
+        if (
+          /^total\b/i.test(txt) &&
+          txt.length < 90 &&
+          !/economizou/i.test(txt) &&
+          /R\$/i.test(txt)
+        ) {
+          const val = parseMoneyFromElement(row);
+          if (val !== null && val > 0) return val;
+        }
+      }
+    }
+
     return null;
   }
 
@@ -82,92 +117,68 @@
     );
   }
 
+  function isInsideNavChrome(el) {
+    if (!el) return true;
+    return Boolean(
+      el.closest('#opv-coupon-widget, header, nav, footer, .nav-header, .nav-menu, .nav-bounds'),
+    );
+  }
+
+  /**
+   * Varre o DOM principal, Shadow Roots abertos e iframes same-origin.
+   */
+  function queryAllDeep(root, selector, acc = []) {
+    if (!root || !root.querySelectorAll) return acc;
+    let list;
+    try {
+      list = root.querySelectorAll(selector);
+    } catch {
+      return acc;
+    }
+    for (const el of list) {
+      acc.push(el);
+    }
+
+    const allNodes = root.querySelectorAll('*');
+    for (const el of allNodes) {
+      if (el.id === 'opv-coupon-widget') continue;
+      if (el.shadowRoot) {
+        queryAllDeep(el.shadowRoot, selector, acc);
+      }
+      if (el.tagName === 'IFRAME') {
+        try {
+          if (el.contentDocument) {
+            queryAllDeep(el.contentDocument, selector, acc);
+          }
+        } catch {
+          // iframe cross-origin — tratado via postMessage (coupon-frame.js)
+        }
+      }
+    }
+    return acc;
+  }
+
   function findCouponModal() {
-    const dialogs = document.querySelectorAll(
-      '[role="dialog"], .andes-modal, .andes-modal__content, [class*="coupon-modal"]',
+    const dialogs = queryAllDeep(
+      document,
+      '[role="dialog"], .andes-modal, .andes-modal__content, [class*="modal"], [class*="coupon"]',
     );
     for (const d of dialogs) {
-      if (d.closest('#opv-coupon-widget')) continue;
-      if (isVisible(d)) return d;
-    }
-    return null;
-  }
-
-  function findCouponInput(root) {
-    const scope = root || document;
-    const inputs = scope.querySelectorAll('input');
-    for (const inp of inputs) {
-      if (inp.closest('#opv-coupon-widget')) continue;
-      if (!isVisible(inp)) continue;
-      const meta = [
-        inp.placeholder || '',
-        inp.name || '',
-        inp.id || '',
-        inp.getAttribute('aria-label') || '',
-      ]
-        .join(' ')
-        .toLowerCase();
-      if (/cupom|c[oó]digo|coupon|desconto/.test(meta)) {
-        return inp;
+      if (isInsideNavChrome(d)) continue;
+      if (!isVisible(d)) continue;
+      const txt = (d.innerText || '').trim();
+      if (/inserir c[oó]digo do cupom|insira seu c[oó]digo|cupons/i.test(txt)) {
+        return d;
       }
     }
     return null;
-  }
-
-  function findOpenCouponTrigger() {
-    const candidates = document.querySelectorAll('button, a, [role="button"]');
-    for (const el of candidates) {
-      if (el.closest('#opv-coupon-widget')) continue;
-      if (!isVisible(el)) continue;
-      const txt = (el.innerText || el.textContent || '').trim();
-      if (/inserir c[oó]digo do cupom|inserir cupom|tenho um cupom|^cupons$/i.test(txt)) {
-        return el;
-      }
-    }
-    return null;
-  }
-
-  async function ensureCouponModalOpen() {
-    let modal = findCouponModal();
-    let input = findCouponInput(modal || document);
-    if (input) return { modal: modal || input.closest('form') || document, input };
-
-    const trigger = findOpenCouponTrigger();
-    if (!trigger) return null;
-
-    trigger.click();
-    for (let attempt = 0; attempt < 25; attempt += 1) {
-      await sleep(200);
-      modal = findCouponModal();
-      input = findCouponInput(modal || document);
-      if (input) {
-        return { modal: modal || input.closest('form') || document, input };
-      }
-    }
-    return null;
-  }
-
-  function setNativeInputValue(input, value) {
-    input.focus();
-    const proto = Object.getPrototypeOf(input);
-    const descriptor =
-      Object.getOwnPropertyDescriptor(proto, 'value') ||
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-    if (descriptor && descriptor.set) {
-      descriptor.set.call(input, value);
-    } else {
-      input.value = value;
-    }
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Enter' }));
   }
 
   function findApplyButton(container) {
     const scope = container || document;
-    const buttons = scope.querySelectorAll('button, [role="button"]');
+    const buttons = queryAllDeep(scope, 'button, [role="button"]');
     for (const btn of buttons) {
-      if (btn.closest('#opv-coupon-widget')) continue;
+      if (isInsideNavChrome(btn)) continue;
       if (!isVisible(btn)) continue;
       const txt = (btn.innerText || btn.textContent || '').trim();
       if (/^(inserir|aplicar|adicionar|validar)$/i.test(txt)) {
@@ -175,6 +186,234 @@
       }
     }
     return null;
+  }
+
+  function findCouponInput(root) {
+    const scope = root || document;
+
+    // 1. Estratégia mais confiável: ancora pelo botão "Inserir" visível e pega o input ao lado
+    const applyBtn = findApplyButton(scope);
+    if (applyBtn) {
+      let parent = applyBtn.parentElement;
+      for (let depth = 0; depth < 6 && parent; depth += 1) {
+        const nearbyInputs = queryAllDeep(
+          parent,
+          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])',
+        ).filter((inp) => !isInsideNavChrome(inp) && isVisible(inp));
+        if (nearbyInputs.length > 0) {
+          return nearbyInputs[0];
+        }
+        parent = parent.parentElement;
+      }
+    }
+
+    // 2. Fallback por placeholder / name / id / aria-label / label associado
+    const inputs = queryAllDeep(
+      scope,
+      'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])',
+    );
+    for (const inp of inputs) {
+      if (isInsideNavChrome(inp)) continue;
+      if (!isVisible(inp)) continue;
+      const doc = inp.ownerDocument || document;
+      const labelEl = inp.id ? doc.querySelector(`label[for="${CSS.escape(inp.id)}"]`) : null;
+      const parentText = inp.closest('.andes-form-control, form')?.innerText || '';
+      const meta = [
+        inp.placeholder || '',
+        inp.name || '',
+        inp.id || '',
+        inp.getAttribute('aria-label') || '',
+        labelEl ? labelEl.innerText : '',
+        parentText.slice(0, 120),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (/insira seu c[oó]digo|cupom|c[oó]digo|coupon|desconto/.test(meta)) {
+        return inp;
+      }
+    }
+
+    return null;
+  }
+
+  function pingCrossOriginCouponFrame(timeoutMs = 500) {
+    return new Promise((resolve) => {
+      const frames = Array.from(document.querySelectorAll('iframe'));
+      if (frames.length === 0) {
+        resolve(null);
+        return;
+      }
+      const requestId = 'ping_' + Math.random().toString(36).slice(2);
+      let settled = false;
+
+      const onMessage = (event) => {
+        if (
+          event.data &&
+          event.data.type === 'OPV_PONG_COUPON_FRAME' &&
+          event.data.requestId === requestId
+        ) {
+          settled = true;
+          window.removeEventListener('message', onMessage);
+          resolve(event.source);
+        }
+      };
+
+      window.addEventListener('message', onMessage);
+      for (const frame of frames) {
+        try {
+          frame.contentWindow?.postMessage(
+            { type: 'OPV_PING_COUPON_FRAME', requestId },
+            '*',
+          );
+        } catch {
+          // ignora
+        }
+      }
+
+      setTimeout(() => {
+        if (!settled) {
+          window.removeEventListener('message', onMessage);
+          resolve(null);
+        }
+      }, timeoutMs);
+    });
+  }
+
+  function applyCouponInRemoteFrame(frameWindow, code, timeoutMs = 10000) {
+    return new Promise((resolve) => {
+      const requestId = 'apply_' + Math.random().toString(36).slice(2);
+      let settled = false;
+
+      const onMessage = (event) => {
+        if (
+          event.data &&
+          event.data.type === 'OPV_APPLY_COUPON_RESULT' &&
+          event.data.requestId === requestId
+        ) {
+          settled = true;
+          window.removeEventListener('message', onMessage);
+          resolve(event.data);
+        }
+      };
+
+      window.addEventListener('message', onMessage);
+      frameWindow.postMessage(
+        { type: 'OPV_APPLY_COUPON_IN_FRAME', requestId, code },
+        '*',
+      );
+
+      setTimeout(() => {
+        if (!settled) {
+          window.removeEventListener('message', onMessage);
+          resolve({ found: true, clicked: false, feedback: 'Tempo esgotado no modal' });
+        }
+      }, timeoutMs);
+    });
+  }
+
+  function isNavigationalCouponLink(el) {
+    if (!el || el.tagName !== 'A') return false;
+    const href = (el.getAttribute('href') || '').trim();
+    if (!href || href === '#' || href.startsWith('javascript:')) return false;
+    return /^https?:\/\/|^\//i.test(href);
+  }
+
+  function findOpenCouponTrigger() {
+    const exactPattern =
+      /inserir c[oó]digo do cupom|inserir cupom|tenho um cupom|usar cupom|adicionar cupom|^cupons\s*\(|^cupons$/i;
+
+    const searchScopes = [
+      findSummaryContainer(),
+      document.querySelector('[class*="summary"], aside, main'),
+      document.body,
+    ].filter(Boolean);
+
+    for (const scope of searchScopes) {
+      const candidates = scope.querySelectorAll('button, a, [role="button"], span');
+      for (const el of candidates) {
+        if (isInsideNavChrome(el)) continue;
+        if (!isVisible(el)) continue;
+        if (isNavigationalCouponLink(el)) continue;
+
+        const txt = (el.innerText || el.textContent || '').trim();
+        if (txt.length > 60) continue;
+
+        if (exactPattern.test(txt)) {
+          const clickable = el.closest('button, [role="button"], a') || el;
+          if (!isNavigationalCouponLink(clickable)) {
+            return clickable;
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  async function ensureCouponModalOpen() {
+    let modal = findCouponModal();
+    let input = findCouponInput(modal || document);
+    if (input) {
+      return {
+        mode: 'local',
+        modal: modal || input.closest('form, [role="dialog"], div') || document,
+        input,
+      };
+    }
+
+    let remoteFrame = await pingCrossOriginCouponFrame(350);
+    if (remoteFrame) {
+      return { mode: 'frame', frameWindow: remoteFrame };
+    }
+
+    const trigger = findOpenCouponTrigger();
+    if (!trigger) return null;
+
+    trigger.scrollIntoView({ behavior: 'instant', block: 'center' });
+    trigger.click();
+
+    for (let attempt = 0; attempt < 35; attempt += 1) {
+      await sleep(220);
+      modal = findCouponModal();
+      input = findCouponInput(modal || document);
+      if (input) {
+        return {
+          mode: 'local',
+          modal: modal || input.closest('form, [role="dialog"], div') || document,
+          input,
+        };
+      }
+      if (attempt % 3 === 2) {
+        remoteFrame = await pingCrossOriginCouponFrame(250);
+        if (remoteFrame) {
+          return { mode: 'frame', frameWindow: remoteFrame };
+        }
+      }
+    }
+    return null;
+  }
+
+  function setNativeInputValue(input, value) {
+    input.focus();
+    const win = input.ownerDocument?.defaultView || window;
+    const proto = Object.getPrototypeOf(input);
+    const descriptor =
+      Object.getOwnPropertyDescriptor(proto, 'value') ||
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value');
+    if (descriptor && descriptor.set) {
+      descriptor.set.call(input, value);
+    } else {
+      input.value = value;
+    }
+    input.dispatchEvent(
+      new win.InputEvent('input', {
+        bubbles: true,
+        cancelable: true,
+        data: value,
+        inputType: value ? 'insertText' : 'deleteContentBackward',
+      }),
+    );
+    input.dispatchEvent(new win.Event('change', { bubbles: true }));
   }
 
   function readModalFeedback(modal) {
@@ -190,10 +429,16 @@
     const lines = (modal.innerText || '')
       .split('\n')
       .map((l) => l.trim())
-      .filter(Boolean);
+      .filter(
+        (l) =>
+          l.length > 0 &&
+          !/voc[eê] n[aã]o tem cupons dispon[ií]veis|voc[eê] pode acumular|se voc[eê] tiver um c[oó]digo/i.test(
+            l,
+          ),
+      );
 
     const relevant = lines.find((l) =>
-      /n[aã]o|inv[aá]lido|expirado|esgotado|m[ií]nimo|eleg[ií]vel|atingiu|aplicado|dispon[ií]vel|usado/i.test(
+      /n[aã]o|inv[aá]lido|expirado|esgotado|m[ií]nimo|eleg[ií]vel|atingiu|aplicado|usado|indispon[ií]vel/i.test(
         l,
       ),
     );
@@ -217,6 +462,62 @@
     await sleep(450);
   }
 
+  async function clearAppliedCouponsInModal(modal) {
+    if (!modal) return false;
+    let cleared = false;
+
+    const checkedControls = queryAllDeep(
+      modal,
+      'input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"], [role="switch"][aria-checked="true"]',
+    ).filter((el) => !isInsideNavChrome(el) && isVisible(el));
+
+    for (const ctrl of checkedControls) {
+      try {
+        ctrl.click();
+        cleared = true;
+        await sleep(350);
+      } catch {
+        // ignora
+      }
+    }
+
+    if (!cleared) {
+      const removeBtns = queryAllDeep(modal, 'button, a, [role="button"]').filter(
+        (el) => !isInsideNavChrome(el) && isVisible(el),
+      );
+      for (const btn of removeBtns) {
+        const txt = (btn.innerText || btn.textContent || '').trim();
+        if (/^(remover|excluir|tirar|desmarcar|limpar cupom)$/i.test(txt)) {
+          btn.click();
+          cleared = true;
+          await sleep(450);
+          break;
+        }
+      }
+    }
+
+    if (cleared) {
+      await sleep(700);
+    }
+    return cleared;
+  }
+
+  function isCodeListedAsApplied(modal, code) {
+    if (!modal || !code) return false;
+    const upper = code.toUpperCase();
+    const checkedBoxes = queryAllDeep(
+      modal,
+      'input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"]',
+    );
+    for (const box of checkedBoxes) {
+      const row = box.closest('li, label, [class*="coupon"], [class*="card"], div');
+      if (row && (row.innerText || '').toUpperCase().includes(upper)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async function testSingleCoupon(code, baselineTotal) {
     const opened = await ensureCouponModalOpen();
     if (!opened) {
@@ -224,44 +525,94 @@
         code,
         applied: false,
         discountAmount: null,
-        message: 'Não encontrei o campo de cupom nesta página.',
+        message: 'Não encontrei o campo de cupom dentro do modal.',
         fatal: true,
       };
     }
 
-    const { modal, input } = opened;
-    setNativeInputValue(input, '');
-    await sleep(120);
-    setNativeInputValue(input, code);
-    await sleep(220);
-
-    const applyBtn = findApplyButton(modal);
-    if (!applyBtn) {
-      return {
-        code,
-        applied: false,
-        discountAmount: null,
-        message: 'Botão "Inserir" não encontrado.',
-      };
+    // Se há um cupom anterior ativo no carrinho, tenta desmarcar para testar este isoladamente
+    if (opened.mode === 'local') {
+      const currentTotal = readCartTotal();
+      if (
+        baselineTotal !== null &&
+        currentTotal !== null &&
+        currentTotal < baselineTotal - 0.01
+      ) {
+        await clearAppliedCouponsInModal(opened.modal);
+      }
     }
 
-    if (applyBtn.disabled) {
-      return {
-        code,
-        applied: false,
-        discountAmount: null,
-        message: 'Código ignorado pelo campo',
-      };
+    const totalBefore = readCartTotal();
+    let feedback = '';
+    let modalStillOpen = null;
+
+    if (opened.mode === 'frame') {
+      const frameRes = await applyCouponInRemoteFrame(opened.frameWindow, code);
+      if (!frameRes.found) {
+        return {
+          code,
+          applied: false,
+          discountAmount: null,
+          message: frameRes.feedback || 'Campo de cupom não encontrado no iframe.',
+          fatal: true,
+        };
+      }
+      feedback = frameRes.feedback || '';
+      modalStillOpen = await pingCrossOriginCouponFrame(200);
+    } else {
+      // Re-localiza input caso o desmarcar tenha re-renderizado o modal
+      const activeModal = findCouponModal() || opened.modal;
+      const activeInput = findCouponInput(activeModal) || opened.input;
+
+      setNativeInputValue(activeInput, '');
+      await sleep(120);
+      setNativeInputValue(activeInput, code);
+
+      let applyBtn = null;
+      for (let wait = 0; wait < 8; wait += 1) {
+        await sleep(150);
+        applyBtn = findApplyButton(activeModal) || findApplyButton(document);
+        if (
+          applyBtn &&
+          !applyBtn.disabled &&
+          applyBtn.getAttribute('aria-disabled') !== 'true'
+        ) {
+          break;
+        }
+      }
+
+      if (!applyBtn) {
+        return {
+          code,
+          applied: false,
+          discountAmount: null,
+          message: 'Botão "Inserir" não encontrado.',
+        };
+      }
+
+      if (applyBtn.disabled || applyBtn.getAttribute('aria-disabled') === 'true') {
+        return {
+          code,
+          applied: false,
+          discountAmount: null,
+          message: 'Botão "Inserir" permaneceu desabilitado',
+        };
+      }
+
+      applyBtn.click();
+      await waitForApplyResolution(activeModal);
+
+      modalStillOpen = findCouponModal();
+      feedback = readModalFeedback(modalStillOpen || activeModal);
     }
 
-    applyBtn.click();
-    await waitForApplyResolution(modal);
-
-    const modalStillOpen = findCouponModal();
-    const feedback = readModalFeedback(modalStillOpen);
     const newTotal = readCartTotal();
 
-    const totalDropped =
+    const droppedFromBefore =
+      totalBefore !== null && newTotal !== null && newTotal < totalBefore - 0.01;
+    const changedFromBefore =
+      totalBefore !== null && newTotal !== null && Math.abs(newTotal - totalBefore) > 0.01;
+    const droppedBelowBaseline =
       baselineTotal !== null && newTotal !== null && newTotal < baselineTotal - 0.01;
 
     const looksNegative =
@@ -269,12 +620,18 @@
         feedback,
       );
 
-    const looksPositive =
-      /aplicado|desconto|adicionado|economiz/i.test(feedback) && !looksNegative;
+    const codeListedActive =
+      opened.mode === 'local' &&
+      isCodeListedAsApplied(modalStillOpen || opened.modal, code);
 
-    const applied = totalDropped || (!modalStillOpen && !looksNegative && looksPositive) || looksPositive;
+    const applied =
+      !looksNegative &&
+      (droppedFromBefore ||
+        (changedFromBefore && droppedBelowBaseline) ||
+        (codeListedActive && droppedBelowBaseline));
+
     const discountAmount =
-      totalDropped && baselineTotal !== null && newTotal !== null
+      applied && baselineTotal !== null && newTotal !== null && newTotal < baselineTotal - 0.01
         ? Number((baselineTotal - newTotal).toFixed(2))
         : null;
 
@@ -283,7 +640,7 @@
       message = discountAmount
         ? 'Economizou ' + formatBRL(discountAmount)
         : 'Cupom aplicado!';
-    } else if (feedback && !/você não tem cupons disponíveis/i.test(feedback)) {
+    } else if (feedback && !/voc[eê] n[aã]o tem cupons dispon[ií]veis/i.test(feedback)) {
       message = feedback.slice(0, 75);
     }
 
@@ -396,11 +753,24 @@
     );
   }
 
+  function isPermanentlyDeadFeedback(message) {
+    if (!message) return false;
+    return (
+      /n[aã]o est[aá] mais dispon[ií]vel|confira se o cupom est[aá] correto|n[aã]o existe|expirou|expirado|esgotado|esgotaram|inv[aá]lido|acabou|n[aã]o encontrado/i.test(
+        message,
+      ) &&
+      !/produtos selecionados|n[aã]o se aplica a voc[eê]|valor m[ií]nimo|compra m[ií]nima/i.test(
+        message,
+      )
+    );
+  }
+
   function appendLog(result) {
     logEl.hidden = false;
     const li = document.createElement('li');
     li.className = 'opv-log-item ' + (result.applied ? 'opv-ok' : 'opv-fail');
     const mark = result.applied ? '✓' : '✗';
+    const removedTag = result.removed ? ' • removido' : '';
     li.innerHTML =
       '<span>' +
       mark +
@@ -408,6 +778,7 @@
       result.code +
       '</strong> (' +
       result.message +
+      removedTag +
       ')</span>';
     logEl.appendChild(li);
     logEl.scrollTop = logEl.scrollHeight;
@@ -444,18 +815,31 @@
     updateCartTotalBadge();
 
     let bestResult = null;
-    const totalCount = coupons.length;
+    const removedCodes = new Set();
+    const listToTest = coupons.slice();
+    const totalCount = listToTest.length;
 
     for (let i = 0; i < totalCount; i += 1) {
       if (cancelRequested) break;
 
-      const item = coupons[i];
+      const item = listToTest[i];
       const pct = Math.round(((i + 0.5) / totalCount) * 100);
       progressFill.style.width = pct + '%';
       statusText.textContent =
         'Testando ' + (i + 1) + ' de ' + totalCount + ': ' + item.code + '...';
 
       const res = await testSingleCoupon(item.code, baselineTotal);
+
+      if (!res.applied && !res.fatal && isPermanentlyDeadFeedback(res.message)) {
+        res.removed = true;
+        removedCodes.add(item.code);
+        chrome.runtime.sendMessage({
+          type: 'INVALIDATE_COUPON',
+          code: item.code,
+          reason: res.message,
+        });
+      }
+
       appendLog(res);
 
       if (res.fatal) {
@@ -476,10 +860,24 @@
       await sleep(350);
     }
 
+    if (removedCodes.size > 0) {
+      coupons = coupons.filter((c) => !removedCodes.has(c.code));
+      countLabel.textContent =
+        coupons.length + ' cupons ativos (' + removedCodes.size + ' expirados removidos)';
+    }
+
     // Se encontramos um cupom vencedor, garante que ele fique aplicado no final
     if (bestResult && !cancelRequested) {
-      statusText.textContent = 'Aplicando melhor cupom: ' + bestResult.code + '...';
-      await testSingleCoupon(bestResult.code, baselineTotal);
+      const currentTotal = readCartTotal();
+      const needsReapply =
+        bestResult.finalTotal === null ||
+        currentTotal === null ||
+        Math.abs(currentTotal - bestResult.finalTotal) > 0.01;
+
+      if (needsReapply) {
+        statusText.textContent = 'Aplicando melhor cupom: ' + bestResult.code + '...';
+        await testSingleCoupon(bestResult.code, baselineTotal);
+      }
       winnerBanner.hidden = false;
       winnerBanner.textContent =
         'Melhor cupom aplicado: ' +

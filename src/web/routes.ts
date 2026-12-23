@@ -554,6 +554,38 @@ export function buildApiRouter(deps: WebRouteDeps): Router {
     res.json({ ok: true, coupons });
   });
 
+  router.post('/public/ml-coupons/invalidate', (req, res) => {
+    const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+
+    if (!/^[A-Z0-9_-]{3,28}$/.test(rawCode) || !/[A-Z]/.test(rawCode)) {
+      res.status(400).json({ error: 'Código de cupom inválido.' });
+      return;
+    }
+
+    // Só invalida globalmente quando o erro confirma que o cupom não existe mais / esgotou / expirou
+    const isPermanentDead =
+      /n[aã]o est[aá] mais dispon[ií]vel|confira se o cupom est[aá] correto|n[aã]o existe|expirou|expirado|esgotado|esgotaram|inv[aá]lido|acabou|n[aã]o encontrado/i.test(
+        reason,
+      ) &&
+      !/produtos selecionados|n[aã]o se aplica a voc[eê]|valor m[ií]nimo|compra m[ií]nima/i.test(
+        reason,
+      );
+
+    if (!isPermanentDead) {
+      res.json({ ok: true, invalidated: false });
+      return;
+    }
+
+    const ok = deps.offersRepo.invalidateMlCoupon(rawCode, reason);
+    if (ok) {
+      logger.info('web', `Cupom ML removido da lista pública automaticamente: ${rawCode}`, {
+        reason,
+      });
+    }
+    res.json({ ok: true, invalidated: ok, code: rawCode });
+  });
+
   router.post('/public/ml-coupons', async (req, res) => {
     const ip =
       (typeof req.headers['x-forwarded-for'] === 'string'

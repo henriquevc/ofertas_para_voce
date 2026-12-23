@@ -347,4 +347,83 @@ https://meli.la/18Lf1k8
     expect(parsed.coupon).toBe('MUNDOINFANTIL');
     expect(parsed.notes).toBeNull();
   });
+
+  it('não confunde preço unitário "(R$ 8 cada)" com preço promocional do kit', () => {
+    const msg = `
+NEM MUITO GRANDE, NEM MUITO PEQUENO
+
+Kit 6 Pares Meias Lupo Cano Médio
+
+R$ 48 (R$ 8 cada)
+
+Vendido por Loja Oficial no ML
+https://meli.la/1d9ZpWf
+    `;
+
+    const parsed = parseOfferMessage(msg);
+    expect(parsed.headline).toBe('NEM MUITO GRANDE, NEM MUITO PEQUENO');
+    expect(parsed.title).toBe('Kit 6 Pares Meias Lupo Cano Médio');
+    expect(parsed.originalPrice).toBeNull();
+    expect(parsed.currentPrice).toBe(48);
+  });
+
+  it('ignora variações de preço unitário com ou sem parênteses, no título ou junto ao preço', () => {
+    const cases: Array<{
+      msg: string;
+      expectedOriginal: number | null;
+      expectedCurrent: number;
+    }> = [
+      {
+        msg: 'Kit 6 Pares Meias Lupo\nR$ 48 (R$8 cada)\nhttps://meli.la/1a',
+        expectedOriginal: null,
+        expectedCurrent: 48,
+      },
+      {
+        msg: 'Kit 2 Camisetas\nPor R$ 45 no Pix (R$ 22 cada)\nhttps://meli.la/1b',
+        expectedOriginal: null,
+        expectedCurrent: 45,
+      },
+      {
+        msg: 'Kit 3 Cuecas\nPor R$ 39 à vista (R$ 13 Cada)\nhttps://meli.la/1c',
+        expectedOriginal: null,
+        expectedCurrent: 39,
+      },
+      {
+        msg: 'Kit 12 Cuecas Boxer Reebok\nDe R$ 199 por R$ 99 (R$ 8 cada)\nhttps://meli.la/1d',
+        expectedOriginal: 199,
+        expectedCurrent: 99,
+      },
+      {
+        msg: 'R$ 2,88 CADA POTE DE 1L\nKit com 10 Potes 1 Litro\nPor R$ 28\nhttps://meli.la/1e',
+        expectedOriginal: null,
+        expectedCurrent: 28,
+      },
+      {
+        msg: 'Kit 6 Meias\nR$ 48 (sai a R$ 8 o par)\nhttps://meli.la/1f',
+        expectedOriginal: null,
+        expectedCurrent: 48,
+      },
+      {
+        msg: 'Pack 12 Latas\nPor R$ 42 (R$ 3,50/un)\nhttps://meli.la/1g',
+        expectedOriginal: null,
+        expectedCurrent: 42,
+      },
+      {
+        msg: 'Cada par sai por R$ 8!\nKit 6 Pares Meias Lupo\nPor R$ 48\nhttps://meli.la/1h',
+        expectedOriginal: null,
+        expectedCurrent: 48,
+      },
+      {
+        msg: 'Kit 6 Pares Meias\n~R$ 69~\nR$ 48 (R$ 8 cada)\nhttps://meli.la/1i',
+        expectedOriginal: 69,
+        expectedCurrent: 48,
+      },
+    ];
+
+    for (const c of cases) {
+      const parsed = parseOfferMessage(c.msg);
+      expect(parsed.originalPrice, c.msg).toBe(c.expectedOriginal);
+      expect(parsed.currentPrice, c.msg).toBe(c.expectedCurrent);
+    }
+  });
 });

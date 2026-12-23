@@ -118,6 +118,12 @@ export class AppDatabase {
       CREATE INDEX IF NOT EXISTS idx_cs_deliveries_created
         ON custom_search_deliveries (created_at DESC);
 
+      CREATE TABLE IF NOT EXISTS invalid_ml_coupons (
+        code TEXT PRIMARY KEY,
+        reason TEXT,
+        invalidated_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS recent_offer_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         dedup_key TEXT NOT NULL,

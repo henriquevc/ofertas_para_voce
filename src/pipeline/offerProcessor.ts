@@ -29,6 +29,7 @@ import type {
 import {
   isLikelyPromotionalHook,
   parseOfferMessage,
+  type CouponEntry,
   type ParsedOffer,
 } from '../parser/offerParser.js';
 import {
@@ -241,12 +242,211 @@ export function computeOfferScore(input: {
 export class OfferProcessor extends EventEmitter {
   private searchMatcher?: SearchMatcher;
   private readonly shopeeGenerator: ShopeeLinkGenerator;
+  private readonly inFlightCouponLocks = new Set<string>();
 
   constructor(private readonly deps: OfferProcessorDeps) {
     super();
     this.searchMatcher = deps.searchMatcher;
     this.shopeeGenerator =
       deps.shopeeGenerator ?? new ShopeeLinkGenerator(deps.shopeeFetch);
+  }
+
+  private releaseCouponLocks(lockKeys: string[]): void {
+    for (const key of lockKeys) {
+      this.inFlightCouponLocks.delete(key);
+    }
+  }
+
+  /**
+   * Deduplica anúncios de cupom por CÓDIGO INDIVIDUAL (inclusive quando um grupo envia
+   * uma lista múltipla `[A, B]` e outro grupo envia apenas `A` ou `[B, C]`), além de
+   * proteger contra condição de corrida quando 2 grupos postam o mesmo cupom ao mesmo tempo.
+   *
+   * - Se todos os cupons já foram enviados: bloqueia como DUPLICATE.
+   * - Se apenas parte de uma lista já foi enviada: filtra os repetidos e envia somente os novos.
+   */
+  private prepareCouponDeduplication(
+    store: 'ml' | 'shopee',
+    parsed: ParsedOffer,
+    fallbackDedupKey: string,
+    windowHours: number,
+  ): {
+    isDuplicate: boolean;
+    reason?: string;
+    dedupKey: string;
+    filteredParsed: ParsedOffer;
+    lockKeys: string[];
+  } {
+    const storePrefix = store === 'shopee' ? 'shopee:' : '';
+    const isAlphanumericCode = (
+      code: string | null | undefined,
+    ): code is string => Boolean(code && /^[A-Z0-9_-]{3,24}$/i.test(code.trim()));
+
+    const incomingEntries: CouponEntry[] =
+      parsed.coupons && parsed.coupons.length > 0
+        ? parsed.coupons.map((c) => ({
+            code: c.code.trim().toUpperCase(),
+            discount: c.discount ?? null,
+          }))
+        : isAlphanumericCode(parsed.coupon)
+          ? [
+              {
+                code: parsed.coupon.trim().toUpperCase(),
+                discount: parsed.couponDiscount ?? null,
+              },
+            ]
+          : [];
+
+    if (incomingEntries.length > 0) {
+      const recentSentCodes = this.deps.offersRepo.getRecentSentCouponCodes(
+        store,
+        windowHours,
+      );
+
+      const freshEntries: CouponEntry[] = [];
+      const skippedCodes: string[] = [];
+      const seenInMsg = new Set<string>();
+
+      for (const entry of incomingEntries) {
+        if (seenInMsg.has(entry.code)) continue;
+        seenInMsg.add(entry.code);
+
+        const lockKey = `${store}:code:${entry.code}`;
+        if (
+          recentSentCodes.has(entry.code) ||
+          this.inFlightCouponLocks.has(lockKey)
+        ) {
+          skippedCodes.push(entry.code);
+        } else {
+          freshEntries.push(entry);
+        }
+      }
+
+      const allCodesSorted = Array.from(seenInMsg).sort();
+      const originalDedupKey =
+        allCodesSorted.length > 1
+          ? `coupon-list:${storePrefix}${allCodesSorted.join(',')}`
+          : `coupon:${storePrefix}${allCodesSorted[0]}`;
+
+      if (freshEntries.length === 0) {
+        const label = skippedCodes.length > 1 ? 'Cupons' : 'Cupom';
+        const verb = skippedCodes.length > 1 ? 'já enviados' : 'já enviado';
+        return {
+          isDuplicate: true,
+          reason: `${label} ${skippedCodes.join(', ')} ${verb} nas últimas ${windowHours}h`,
+          dedupKey: originalDedupKey,
+          filteredParsed: parsed,
+          lockKeys: [],
+        };
+      }
+
+      let filteredParsed = parsed;
+      if (skippedCodes.length > 0) {
+        const single = freshEntries.length === 1;
+        const storeTitle = store === 'shopee' ? 'Shopee' : 'Mercado Livre';
+        filteredParsed = {
+          ...parsed,
+          coupon: freshEntries[0].code,
+          coupons: freshEntries,
+          couponDiscount: single
+            ? (freshEntries[0].discount ?? parsed.couponDiscount)
+            : parsed.couponDiscount,
+          title: single
+            ? `Cupom ${storeTitle}: ${freshEntries[0].code}`
+            : `Cupons ${storeTitle} (${freshEntries.length})`,
+        };
+      }
+
+      const freshSorted = freshEntries.map((c) => c.code).sort();
+      const dedupKey =
+        freshSorted.length > 1
+          ? `coupon-list:${storePrefix}${freshSorted.join(',')}`
+          : `coupon:${storePrefix}${freshSorted[0]}`;
+
+      const lockKeys = freshEntries.map((c) => `${store}:code:${c.code}`);
+      for (const k of lockKeys) {
+        this.inFlightCouponLocks.add(k);
+      }
+
+      return {
+        isDuplicate: false,
+        dedupKey,
+        filteredParsed,
+        lockKeys,
+      };
+    }
+
+    // Cupom de resgate no app (sem código digitável) ou baseado em URL
+    const appClaimSlug =
+      parsed.isAppClaimCoupon && !parsed.coupon && parsed.couponDiscount
+        ? parsed.couponDiscount
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9%]+/g, '-')
+            .replace(/^-|-$/g, '')
+        : null;
+
+    const dedupKey = appClaimSlug
+      ? `coupon-app:${storePrefix}${appClaimSlug}`
+      : parsed.isAppClaimCoupon
+        ? `coupon-app:${storePrefix}generic`
+        : `coupon-url:${fallbackDedupKey}`;
+
+    const lockKey = `${store}:key:${dedupKey}`;
+    if (this.inFlightCouponLocks.has(lockKey)) {
+      return {
+        isDuplicate: true,
+        reason: `Cupom já em processamento nas últimas ${windowHours}h`,
+        dedupKey,
+        filteredParsed: parsed,
+        lockKeys: [],
+      };
+    }
+
+    // Se for aviso genérico de resgate no app (sem valor de desconto), bloqueia caso qualquer
+    // resgate no app da mesma loja já tenha sido enviado nas últimas horas
+    if (parsed.isAppClaimCoupon && !appClaimSlug) {
+      const appClaimWindow = Math.min(windowHours, 4);
+      const hasInFlightAppClaim = Array.from(this.inFlightCouponLocks).some(
+        (k) => k.startsWith(`${store}:key:coupon-app:`),
+      );
+      if (
+        hasInFlightAppClaim ||
+        this.deps.offersRepo.hasRecentAppClaimCoupon(store, appClaimWindow)
+      ) {
+        return {
+          isDuplicate: true,
+          reason: `Cupom de resgate no app já enviado nas últimas ${appClaimWindow}h`,
+          dedupKey,
+          filteredParsed: parsed,
+          lockKeys: [],
+        };
+      }
+    }
+
+    const dedup = this.deps.offersRepo.checkDuplicate(
+      dedupKey,
+      null,
+      windowHours,
+    );
+    if (dedup.isDuplicate) {
+      return {
+        isDuplicate: true,
+        reason: dedup.reason,
+        dedupKey,
+        filteredParsed: parsed,
+        lockKeys: [],
+      };
+    }
+
+    this.inFlightCouponLocks.add(lockKey);
+    return {
+      isDuplicate: false,
+      dedupKey,
+      filteredParsed: parsed,
+      lockKeys: [lockKey],
+    };
   }
 
   setSearchMatcher(matcher: SearchMatcher): void {
@@ -410,6 +610,21 @@ export class OfferProcessor extends EventEmitter {
     const parsed = parseOfferMessage(msg.text);
     const isCouponPost = Boolean(parsed.isCouponAnnouncement);
 
+    // Nunca envia anúncio de cupom vazio (sem código digitável e sem ser resgate no app, ex: "Prepare seu carrinho")
+    if (
+      isCouponPost &&
+      !parsed.coupon &&
+      !(parsed.coupons && parsed.coupons.length > 0) &&
+      !parsed.isAppClaimCoupon
+    ) {
+      logger.info('pipeline', 'Anúncio de cupom ignorado (sem código e sem instrução de resgate no app)', {
+        sourceGroupName,
+        rawUrl: primaryRawUrl,
+        discount: parsed.couponDiscount,
+      });
+      return;
+    }
+
     // Guarda de coerência: se a página /social/ retornou em cache o produto anterior do afiliado
     // (ex: Bike de R$ 6.940 para uma mensagem de Ryzen de R$ 694), tenta re-resolver 1x após 2.5s;
     // se continuar divergente, aborta para nunca publicar produto/preço errado no grupo!
@@ -462,31 +677,35 @@ export class OfferProcessor extends EventEmitter {
       }
     }
 
-    // Em anúncios de cupom novo, deduplica pelo CÓDIGO (ou lista de códigos) do cupom
-    // em vez do produto de vitrine aleatório usado no link de ativação
-    const couponCodesKey =
-      parsed.coupons && parsed.coupons.length > 1
-        ? parsed.coupons
-            .map((c) => c.code.toUpperCase())
-            .sort()
-            .join(',')
-        : null;
+    // Em anúncios de cupom novo, deduplica por CÓDIGO INDIVIDUAL (inclusive entre listas múltiplas
+    // e cupons avulsos) + trava concorrente para evitar envio duplicado entre grupos.
+    let activeParsed = parsed;
+    let effectiveDedupKey = resolved.dedupKey;
+    let dedup: { isDuplicate: boolean; reason?: string; previousOffer?: { status: string } };
+    let couponLockKeys: string[] = [];
 
-    const effectiveDedupKey =
-      isCouponPost && couponCodesKey
-        ? `coupon-list:${couponCodesKey}`
-        : isCouponPost && parsed.coupon
-          ? `coupon:${parsed.coupon.toUpperCase()}`
-          : isCouponPost
-            ? `coupon-url:${resolved.dedupKey}`
-            : resolved.dedupKey;
-
-    // Deduplicação inteligente (24h por padrão; libera automaticamente em caso de queda de preço)
-    const dedup = this.deps.offersRepo.checkDuplicate(
-      effectiveDedupKey,
-      isCouponPost ? null : parsed.currentPrice,
-      settings.dedupHours,
-    );
+    if (isCouponPost) {
+      const couponDedup = this.prepareCouponDeduplication(
+        'ml',
+        parsed,
+        resolved.dedupKey,
+        settings.dedupHours,
+      );
+      activeParsed = couponDedup.filteredParsed;
+      effectiveDedupKey = couponDedup.dedupKey;
+      dedup = {
+        isDuplicate: couponDedup.isDuplicate,
+        reason: couponDedup.reason,
+      };
+      couponLockKeys = couponDedup.lockKeys;
+    } else {
+      // Deduplicação inteligente (24h por padrão; libera automaticamente em caso de queda de preço)
+      dedup = this.deps.offersRepo.checkDuplicate(
+        effectiveDedupKey,
+        parsed.currentPrice,
+        settings.dedupHours,
+      );
+    }
 
     if (dedup.isDuplicate) {
       // Se o mesmo produto ainda estiver aguardando na fila, dá boost de viralização (+25 pts)!
@@ -501,10 +720,10 @@ export class OfferProcessor extends EventEmitter {
         sourceGroupName,
         originalUrl: primaryRawUrl,
         canonicalUrl: resolved.canonicalUrl,
-        title: parsed.title,
-        originalPrice: parsed.originalPrice,
-        price: parsed.currentPrice,
-        coupon: parsed.coupon,
+        title: activeParsed.title,
+        originalPrice: activeParsed.originalPrice,
+        price: activeParsed.currentPrice,
+        coupon: activeParsed.coupon,
         status: 'DUPLICATE',
         reason: dedup.reason ?? 'Oferta duplicada',
         rawMessage: msg.text,
@@ -519,6 +738,7 @@ export class OfferProcessor extends EventEmitter {
       return;
     }
 
+    try {
     // Converte URL canônica limpa para o link curto oficial meli.la/... ou mercadolivre.com/sec/...
     let affiliateUrl: string;
     try {
@@ -537,10 +757,10 @@ export class OfferProcessor extends EventEmitter {
           sourceGroupName,
           originalUrl: primaryRawUrl,
           canonicalUrl: resolved.canonicalUrl,
-          title: parsed.title,
-          originalPrice: parsed.originalPrice,
-          price: parsed.currentPrice,
-          coupon: parsed.coupon,
+          title: activeParsed.title,
+          originalPrice: activeParsed.originalPrice,
+          price: activeParsed.currentPrice,
+          coupon: activeParsed.coupon,
           status: 'SESSION_EXPIRED',
           reason,
           rawMessage: msg.text,
@@ -560,10 +780,10 @@ export class OfferProcessor extends EventEmitter {
         sourceGroupName,
         originalUrl: primaryRawUrl,
         canonicalUrl: resolved.canonicalUrl,
-        title: parsed.title,
-        originalPrice: parsed.originalPrice,
-        price: parsed.currentPrice,
-        coupon: parsed.coupon,
+        title: activeParsed.title,
+        originalPrice: activeParsed.originalPrice,
+        price: activeParsed.currentPrice,
+        coupon: activeParsed.coupon,
         status: 'ERROR',
         reason,
         rawMessage: msg.text,
@@ -582,7 +802,7 @@ export class OfferProcessor extends EventEmitter {
     //   sem puxar foto/título de produto aleatório do link de ativação.
     // - Oferta de PRODUTO: prioriza sempre a foto oficial limpa do Mercado Livre (sem marca d'água/banner).
     let imageBuffer: Buffer | null = null;
-    const finalParsed: ParsedOffer = { ...parsed };
+    const finalParsed: ParsedOffer = { ...activeParsed };
 
     if (isCouponPost) {
       const couponImg = getNextMlCouponImage();
@@ -796,6 +1016,9 @@ export class OfferProcessor extends EventEmitter {
       },
     });
     this.emit('offerUpdated');
+    } finally {
+      this.releaseCouponLocks(couponLockKeys);
+    }
   }
 
   /**
@@ -831,28 +1054,46 @@ export class OfferProcessor extends EventEmitter {
     const parsed = parseOfferMessage(msg.text, { store: 'shopee' });
     const isCouponPost = Boolean(parsed.isCouponAnnouncement);
 
-    const couponCodesKey =
-      parsed.coupons && parsed.coupons.length > 1
-        ? parsed.coupons
-            .map((c) => c.code.toUpperCase())
-            .sort()
-            .join(',')
-        : null;
+    if (
+      isCouponPost &&
+      !parsed.coupon &&
+      !(parsed.coupons && parsed.coupons.length > 0) &&
+      !parsed.isAppClaimCoupon
+    ) {
+      logger.info('pipeline', 'Anúncio de cupom Shopee ignorado (sem código e sem instrução de resgate no app)', {
+        sourceGroupName,
+        rawUrl: primaryRawUrl,
+        discount: parsed.couponDiscount,
+      });
+      return;
+    }
 
-    const effectiveDedupKey =
-      isCouponPost && couponCodesKey
-        ? `coupon-list:shopee:${couponCodesKey}`
-        : isCouponPost && parsed.coupon
-          ? `coupon:shopee:${parsed.coupon.toUpperCase()}`
-          : isCouponPost
-            ? `coupon-url:${resolved.dedupKey}`
-            : resolved.dedupKey;
+    let activeParsed = parsed;
+    let effectiveDedupKey = resolved.dedupKey;
+    let dedup: { isDuplicate: boolean; reason?: string; previousOffer?: { status: string } };
+    let couponLockKeys: string[] = [];
 
-    const dedup = this.deps.offersRepo.checkDuplicate(
-      effectiveDedupKey,
-      isCouponPost ? null : parsed.currentPrice,
-      settings.dedupHours,
-    );
+    if (isCouponPost) {
+      const couponDedup = this.prepareCouponDeduplication(
+        'shopee',
+        parsed,
+        resolved.dedupKey,
+        settings.dedupHours,
+      );
+      activeParsed = couponDedup.filteredParsed;
+      effectiveDedupKey = couponDedup.dedupKey;
+      dedup = {
+        isDuplicate: couponDedup.isDuplicate,
+        reason: couponDedup.reason,
+      };
+      couponLockKeys = couponDedup.lockKeys;
+    } else {
+      dedup = this.deps.offersRepo.checkDuplicate(
+        effectiveDedupKey,
+        parsed.currentPrice,
+        settings.dedupHours,
+      );
+    }
 
     if (dedup.isDuplicate) {
       // Se o mesmo produto ainda estiver aguardando na fila, dá boost de viralização (+25 pts)!
@@ -867,10 +1108,10 @@ export class OfferProcessor extends EventEmitter {
         sourceGroupName,
         originalUrl: primaryRawUrl,
         canonicalUrl: resolved.canonicalUrl,
-        title: parsed.title,
-        originalPrice: parsed.originalPrice,
-        price: parsed.currentPrice,
-        coupon: parsed.coupon,
+        title: activeParsed.title,
+        originalPrice: activeParsed.originalPrice,
+        price: activeParsed.currentPrice,
+        coupon: activeParsed.coupon,
         status: 'DUPLICATE',
         reason: dedup.reason ?? 'Oferta Shopee duplicada',
         rawMessage: msg.text,
@@ -885,6 +1126,7 @@ export class OfferProcessor extends EventEmitter {
       return;
     }
 
+    try {
     let affiliateUrl: string;
     try {
       affiliateUrl = await this.shopeeGenerator.generateAffiliateLink(
@@ -900,10 +1142,10 @@ export class OfferProcessor extends EventEmitter {
         sourceGroupName,
         originalUrl: primaryRawUrl,
         canonicalUrl: resolved.canonicalUrl,
-        title: parsed.title,
-        originalPrice: parsed.originalPrice,
-        price: parsed.currentPrice,
-        coupon: parsed.coupon,
+        title: activeParsed.title,
+        originalPrice: activeParsed.originalPrice,
+        price: activeParsed.currentPrice,
+        coupon: activeParsed.coupon,
         status: 'ERROR',
         reason,
         rawMessage: msg.text,
@@ -923,7 +1165,7 @@ export class OfferProcessor extends EventEmitter {
     let imageBuffer: Buffer | null = null;
     let resolvedImageUrl: string | null = null;
     let shopeeSales: number | undefined;
-    const finalParsed: ParsedOffer = { ...parsed };
+    const finalParsed: ParsedOffer = { ...activeParsed };
 
     if (!isCouponPost) {
       const enriched = await this.shopeeGenerator.enrichProduct(
@@ -1139,6 +1381,9 @@ export class OfferProcessor extends EventEmitter {
       },
     });
     this.emit('offerUpdated');
+    } finally {
+      this.releaseCouponLocks(couponLockKeys);
+    }
   }
 
   /**
